@@ -35,7 +35,14 @@ struct ProntoActivityDetail: View {
     private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                RelayActivityIdentity(host: activity.state.hostName, project: activity.state.projectName)
+                if surface == .expandedIsland {
+                    if let project = activity.state.projectName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !project.isEmpty {
+                        RelayActivityProjectLabel(project: project)
+                    }
+                } else {
+                    RelayActivityIdentity(host: activity.state.hostName, project: activity.state.projectName)
+                }
 
                 Group {
                     if let title = activity.state.title {
@@ -99,19 +106,20 @@ struct ProntoActivityDetail: View {
         return Label {
             Text(title)
         } icon: {
-            Image(systemName: symbol).foregroundStyle(.orange)
+            Image(systemName: symbol).foregroundStyle(RelayColors.waiting)
         }
     }
 
     private func contextRing(_ ratio: Double) -> some View {
-        Gauge(value: ratio) {
+        let tint: Color = ratio >= 0.92 ? RelayColors.danger : (ratio >= 0.80 ? RelayColors.waiting : .secondary)
+        return Gauge(value: ratio) {
             Text("Context used")
         } currentValueLabel: {
             Text(ratio, format: .percent.precision(.fractionLength(0)))
                 .font(.caption2.weight(.semibold).monospacedDigit())
         }
         .gaugeStyle(.accessoryCircularCapacity)
-        .tint(ratio > 0.8 ? .orange : .blue)
+        .tint(tint)
     }
 
     @ViewBuilder
@@ -131,6 +139,7 @@ struct ProntoActivityDetail: View {
                     Text("Deny").frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
+                .tint(RelayColors.danger)
                 .accessibilityHint("Rejects this permission request.")
 
                 Button(intent: ApprovePermissionIntent(hostId: activity.attributes.hostId,
@@ -138,7 +147,7 @@ struct ProntoActivityDetail: View {
                     Text("Approve").frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(.blue)
+                .tint(Color.accentColor)
                 .accessibilityHint("Allows this permission request.")
             }
             .buttonBorderShape(.capsule)

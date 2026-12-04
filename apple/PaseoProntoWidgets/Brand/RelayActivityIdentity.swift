@@ -3,8 +3,6 @@ import WidgetKit
 
 /// Identity only: the activity presentation owns its background, margins and status.
 struct RelayActivityIdentity: View {
-    @Environment(\.widgetRenderingMode) private var renderingMode
-
     let host: String
     private let project: String?
 
@@ -20,7 +18,7 @@ struct RelayActivityIdentity: View {
                 .alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
 
             if let project {
-                let label = projectLabel(for: project)
+                let label = RelayActivityProjectLabel(project: project)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         hostLabel
@@ -47,11 +45,17 @@ struct RelayActivityIdentity: View {
             .accessibilityLabel(Text("Host: \(host)"))
             .privacySensitive()
     }
+}
 
-    private func projectLabel(for project: String) -> some View {
+struct RelayActivityProjectLabel: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.colorScheme) private var colorScheme
+    let project: String
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Image(systemName: "folder.fill")
-                .foregroundStyle(renderingMode == .fullColor ? RelayIdentity.projectColor(nil, name: project) : Color.primary)
+                .foregroundStyle(renderingMode == .fullColor ? RelayIdentity.projectColor(nil, name: project, colorScheme: colorScheme) : Color.primary)
                 .widgetAccentable()
             Text(verbatim: project)
                 .foregroundStyle(.primary)

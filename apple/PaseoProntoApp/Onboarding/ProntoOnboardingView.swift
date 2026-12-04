@@ -8,7 +8,7 @@ import UIKit
 #endif
 
 /// Zero-login seed host pairing view reusable as both the standalone first-run experience
-/// and an in-app sheet (for T8 Hosts and T9 Adaptive Shell / Feed).
+/// and an in-app sheet (for Hosts and adaptive shell).
 public struct ProntoOnboardingView: View {
     public enum PresentationStyle: Sendable {
         case standalone
@@ -16,6 +16,7 @@ public struct ProntoOnboardingView: View {
     }
 
     @Environment(ProntoAppServices.self) private var services
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let presentationStyle: PresentationStyle
     private let initialDraft: ProntoOnboardingDraft?
@@ -29,13 +30,15 @@ public struct ProntoOnboardingView: View {
     @State private var isConnecting = false
     @State private var connectionError: String?
     @State private var qrParseError: String?
+    @State private var showAdvancedFields = false
     @State private var showSetupCommand = false
     @State private var copiedCommand = false
+    @State private var connectedCue = false
     @State private var networkSignals = ProntoNetworkSignalMonitor()
     #if os(iOS)
     @State private var isPresentingScanner = false
     #endif
-    @ScaledMetric(relativeTo: .title) private var brandMarkSize: CGFloat = 40
+    @ScaledMetric(relativeTo: .title) private var brandMarkSize: CGFloat = 38
 
     public init(
         presentationStyle: PresentationStyle = .standalone,
@@ -62,6 +65,15 @@ public struct ProntoOnboardingView: View {
         )
     }
 
+    private var seedLooksLikeLoopback: Bool {
+        let trimmed = seedInput.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trimmed.contains("127.0.0.1") || trimmed.contains("localhost") || trimmed.contains("::1")
+    }
+
+    private var showsTailscaleNotice: Bool {
+        !networkSignals.tailscaleTunnelDetected && !seedLooksLikeLoopback
+    }
+
     private var setupCommand: String {
         "tailscale serve --bg --https=6789 http://127.0.0.1:6789"
     }
@@ -69,15 +81,20 @@ public struct ProntoOnboardingView: View {
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 20) {
                     editorialHeader
 
                     if let unverifiedSource {
                         reviewRequiredCallout(for: unverifiedSource)
+                            .transition(bannerTransition)
                     }
 
                     if networkSignals.pathStatus == .unsatisfied {
                         networkOfflineNote
+                            .transition(bannerTransition)
+                    } else if showsTailscaleNotice {
+                        tailscaleVPNNotice
+                            .transition(bannerTransition)
                     }
 
                     addressCard
@@ -91,10 +108,12 @@ public struct ProntoOnboardingView: View {
                 .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
-            .background(Color("Canvas"))
-            .navigationTitle(presentationStyle == .standalone ? "Connect a host" : "Pair Bridge Host")
+            .scrollDismissesKeyboard(.interactively)
+            .background(RelayColors.canvas.ignoresSafeArea())
+            .navigationTitle(presentationStyle == .standalone ? "" : "Pair Bridge Host")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(presentationStyle == .standalone ? .hidden : .visible, for: .navigationBar)
             #endif
             .toolbar {
                 if presentationStyle == .sheet, let onCancel {
@@ -105,6 +124,12 @@ public struct ProntoOnboardingView: View {
                 }
             }
         }
+        .animation(RelayMotion.spring(RelayMotion.banner, reduceMotion: reduceMotion), value: resolution)
+        .animation(RelayMotion.spring(RelayMotion.banner, reduceMotion: reduceMotion), value: showsTailscaleNotice)
+        .animation(RelayMotion.spring(RelayMotion.banner, reduceMotion: reduceMotion), value: connectionError != nil)
+        .animation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion), value: showAdvancedFields)
+        .sensoryFeedback(.success, trigger: connectedCue)
+        .sensoryFeedback(.success, trigger: copiedCommand)
         .task {
             networkSignals.start()
             applyDraftIfPresent(services.consumePendingOnboardingDraft() ?? initialDraft)
@@ -117,6 +142,11 @@ public struct ProntoOnboardingView: View {
                 applyDraftIfPresent(services.consumePendingOnboardingDraft())
             }
         }
+        .onChange(of: resolution) { _, next in
+            if case .needsTailnetSuffix = next, !showAdvancedFields {
+                showAdvancedFields = true
+            }
+        }
         .interactiveDismissDisabled(isConnecting)
         #if os(iOS)
         .sheet(isPresented: $isPresentingScanner) {
@@ -127,8 +157,15 @@ public struct ProntoOnboardingView: View {
         #endif
     }
 
+    private var bannerTransition: AnyTransition {
+        if reduceMotion {
+            return .opacity
+        }
+        return .move(edge: .top).combined(with: .opacity)
+    }
+
     private var editorialHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Image("RelayMark")
                     .resizable()
@@ -136,71 +173,143 @@ public struct ProntoOnboardingView: View {
                     .frame(width: brandMarkSize, height: brandMarkSize)
                     .foregroundStyle(Color.accentColor)
                     .accessibilityHidden(true)
+
                 Text("Paseo Pronto")
                     .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                    .tracking(-0.6)
+                    .foregroundStyle(RelayColors.inkPrimary)
                     .accessibilityAddTraits(.isHeader)
             }
 
-            Text("Pair directly over your private tailnet. Pronto verifies the bridge identity and discovers sibling hosts without accounts or cloud relays.")
+            Text("Pair directly over your private tailnet. Pronto verifies one bridge host and discovers your sibling hosts with zero accounts.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var tailscaleVPNNotice: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "network.slash")
+                    .font(.headline)
+                    .foregroundStyle(RelayColors.waiting)
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Tailscale VPN not detected")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(RelayColors.inkPrimary)
+                    Text("Connect Tailscale on this device to reach tailnet bridges, or enter a local loopback bridge below.")
+                        .font(.footnote)
+                        .foregroundStyle(RelayColors.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            HStack(spacing: 10) {
+                if networkSignals.canOpenTailscaleApp {
+                    Button {
+                        Task { await networkSignals.openTailscaleApp() }
+                    } label: {
+                        Label("Open Tailscale", systemImage: "arrow.up.forward.app")
+                    }
+                    .buttonStyle(RelayPrimaryButtonStyle(compact: true))
+                }
+
+                Button("Check Again", systemImage: "arrow.clockwise") {
+                    networkSignals.refreshSignals()
+                }
+                .buttonStyle(RelaySecondaryButtonStyle(compact: true))
+            }
+
+            if networkSignals.tailscaleOpenFailed {
+                Text("Couldn’t open Tailscale. Switch to the Tailscale app to connect, then check again.")
+                    .font(.caption)
+                    .foregroundStyle(RelayColors.inkSecondary)
+            }
+        }
+        .relayCardSurface(cornerRadius: 14, padding: 14)
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(RelayColors.waiting.opacity(0.38), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pronto.onboarding.tailscaleNotice")
     }
 
     private func reviewRequiredCallout(for source: ProntoOnboardingDraft.Source) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: source == .qrCode ? "qrcode.viewfinder" : "link")
                 .font(.headline)
-                .foregroundStyle(.tint)
+                .foregroundStyle(Color.accentColor)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(source == .qrCode ? "Review scanned QR address" : "Review deep-linked address")
                     .font(.subheadline.weight(.semibold))
-                Text("Review the address below, then choose Verify & Connect. Opening a link or scanning a code does not connect.")
+                    .foregroundStyle(RelayColors.inkPrimary)
+                Text("Confirm the address below, then tap Verify & Connect.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .background(RelayColors.lavenderMist, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(.tint.opacity(0.22), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1)
+                .allowsHitTesting(false)
         }
     }
 
     private var networkOfflineNote: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "wifi.slash")
-                .foregroundStyle(.orange)
+                .foregroundStyle(RelayColors.waiting)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("No network path detected")
                     .font(.subheadline.weight(.semibold))
-                Text("Check Wi-Fi, cellular, or Tailscale connectivity before pairing a new bridge.")
+                    .foregroundStyle(RelayColors.inkPrimary)
+                Text("Check Wi-Fi, cellular, or Tailscale connectivity before pairing a bridge.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .relayCardSurface(cornerRadius: 14, padding: 14)
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(RelayColors.waiting.opacity(0.38), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 
     private var addressCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Bridge Host, URL, or Service")
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkPrimary)
 
                 TextField(
-                    "Host, URL, or service",
+                    "mac-mini, svc:paseo, or https://…",
                     text: $seedInput
                 )
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .font(.body)
+                .foregroundStyle(RelayColors.inkPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 11)
+                .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
                 .textContentType(.URL)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
@@ -211,127 +320,149 @@ public struct ProntoOnboardingView: View {
                 .accessibilityLabel("Bridge address")
                 .accessibilityIdentifier("pronto.onboarding.seedField")
 
-                Text("Accepts a MagicDNS short name, Tailscale Service (svc:name or svc:name:443), or full bridge URL.")
+                Text("Accepts a MagicDNS host, Tailscale Service (svc:name), or full bridge URL.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Tailnet Suffix")
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                    if case .needsTailnetSuffix = resolution {
-                        Text("Required for TLS")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.orange)
-                    } else if let knownTailnetSuffix, tailnetInput.isEmpty {
-                        Text("Using \(knownTailnetSuffix)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text("Optional for full URLs")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            DisclosureGroup("Advanced (Tailnet & Port)", isExpanded: $showAdvancedFields) {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Tailnet Suffix")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(RelayColors.inkPrimary)
+                            Spacer()
+                            if case .needsTailnetSuffix = resolution {
+                                Text("Required for TLS")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(RelayColors.waiting)
+                            } else if let knownTailnetSuffix, tailnetInput.isEmpty {
+                                Text("Using \(knownTailnetSuffix)")
+                                    .font(.caption2)
+                                    .foregroundStyle(RelayColors.inkSecondary)
+                            } else {
+                                Text("Optional for full URLs")
+                                    .font(.caption2)
+                                    .foregroundStyle(RelayColors.inkSecondary)
+                            }
+                        }
+
+                        TextField(
+                            knownTailnetSuffix ?? "tail1234.ts.net",
+                            text: $tailnetInput
+                        )
+                        .textFieldStyle(.plain)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        #endif
+                        .autocorrectionDisabled()
+                        .accessibilityLabel("Tailnet suffix")
+                        .disabled(isConnecting)
+                        .accessibilityIdentifier("pronto.onboarding.tailnetField")
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Port Override")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(RelayColors.inkPrimary)
+                            Spacer()
+                            Text("Defaults to 6789")
+                                .font(.caption2)
+                                .foregroundStyle(RelayColors.inkSecondary)
+                        }
+
+                        TextField("6789", text: $portInput)
+                            .textFieldStyle(.plain)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
+                            #if os(iOS)
+                            .keyboardType(.numberPad)
+                            #endif
+                            .autocorrectionDisabled()
+                            .accessibilityLabel("Port override")
+                            .disabled(isConnecting)
+                            .accessibilityIdentifier("pronto.onboarding.portField")
                     }
                 }
-
-                TextField(
-                    knownTailnetSuffix ?? "tail1234.ts.net",
-                    text: $tailnetInput
-                )
-                .textFieldStyle(.roundedBorder)
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                .keyboardType(.URL)
-                #endif
-                .autocorrectionDisabled()
-                .accessibilityLabel("Tailnet suffix")
-                .disabled(isConnecting)
-                .accessibilityIdentifier("pronto.onboarding.tailnetField")
+                .padding(.top, 10)
             }
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(RelayColors.inkSecondary)
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Port Override")
-                        .font(.subheadline.weight(.medium))
-                    Spacer()
-                    Text("Defaults to 6789")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            if resolution != .empty {
+                Divider()
+                    .overlay(RelayColors.hairline)
 
-                TextField("6789", text: $portInput)
-                    .textFieldStyle(.roundedBorder)
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
-                    .autocorrectionDisabled()
-                    .accessibilityLabel("Port override")
-                    .disabled(isConnecting)
-                    .accessibilityIdentifier("pronto.onboarding.portField")
+                resolutionStatusView
             }
-
-            Divider()
-
-            resolutionStatusView
         }
-        .padding(16)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
+        .relayCardSurface(cornerRadius: 16, padding: 16)
     }
 
     @ViewBuilder
     private var resolutionStatusView: some View {
         switch resolution {
         case .empty:
-            HStack(spacing: 8) {
-                Image(systemName: "lock.shield")
-                    .foregroundStyle(.secondary)
-                Text("Enter a bridge address to see where Pronto will connect.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
+            EmptyView()
 
         case let .resolved(resolved):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: resolved.isLoopbackHTTP ? "desktopcomputer" : "lock.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.review)
                     Text(resolvedTitle(for: resolved))
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                 }
 
                 Text(resolved.url.absoluteString)
                     .font(.callout.monospaced())
+                    .foregroundStyle(RelayColors.inkPrimary)
                     .textSelection(.enabled)
                     .lineLimit(2)
                     .truncationMode(.middle)
                     .accessibilityIdentifier("pronto.onboarding.resolvedURL")
 
                 if resolved.usedInferredSuffix, let suffix = resolved.appliedTailnetSuffix {
-                    Text("Expanded using your previously known tailnet suffix (\(suffix)).")
+                    Text("Expanded using tailnet suffix \(suffix).")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                 }
             }
 
         case let .needsTailnetSuffix(hostLabel, isService, port):
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "lock.trianglebadge.exclamationmark")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(RelayColors.waiting)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Tailnet suffix required for TLS verification")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(RelayColors.waiting)
                     Text(
                         isService
                             ? "Enter your tailnet suffix (such as tail1234.ts.net) to resolve \(hostLabel) on port \(port) with a valid HTTPS certificate."
                             : "Short MagicDNS names like \(hostLabel) require your tailnet suffix (such as tail1234.ts.net) for valid TLS on port \(port)."
                     )
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -339,10 +470,10 @@ public struct ProntoOnboardingView: View {
         case let .invalid(message):
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(RelayColors.waiting)
                 Text(message)
                     .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(RelayColors.waiting)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -364,17 +495,17 @@ public struct ProntoOnboardingView: View {
             if let qrParseError {
                 Label(qrParseError, systemImage: "qrcode")
                     .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(RelayColors.waiting)
             }
 
             if let connectionError {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "xmark.octagon")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(RelayColors.danger)
                         Text(connectionError)
                             .font(.footnote)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(RelayColors.danger)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
@@ -382,18 +513,21 @@ public struct ProntoOnboardingView: View {
                         Button("Open Tailscale", systemImage: "arrow.up.forward.app") {
                             Task { await networkSignals.openTailscaleApp() }
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(RelaySecondaryButtonStyle(compact: true))
                     }
+
                     Text(networkSignals.tailscaleOpenFailed
-                        ? "Couldn’t open Tailscale. Open it manually, then check the connection."
+                        ? "Couldn’t open Tailscale. Open it manually, then retry."
                         : "Check that Tailscale is connected and the Paseo bridge is running on your host.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(RelayColors.inkSecondary)
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                .relayCardSurface(cornerRadius: 12, padding: 12)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(RelayColors.danger.opacity(0.32), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
             }
 
             HStack(spacing: 12) {
@@ -404,13 +538,14 @@ public struct ProntoOnboardingView: View {
                         if isConnecting {
                             ProgressView()
                                 .controlSize(.small)
+                                .tint(.white)
                         }
                         Text(isConnecting ? "Verifying Bridge…" : "Verify & Connect")
-                            .fontWeight(.semibold)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .contentTransition(.opacity)
+                    .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(RelayPrimaryButtonStyle(compact: false, fullWidth: true))
                 .disabled(isConnecting || services.isRefreshing || resolution.resolvedAddress == nil)
                 .accessibilityIdentifier("pronto.onboarding.connectButton")
 
@@ -420,9 +555,8 @@ public struct ProntoOnboardingView: View {
                     isPresentingScanner = true
                 } label: {
                     Label("Scan QR", systemImage: "qrcode.viewfinder")
-                        .frame(minHeight: 36)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(RelaySecondaryButtonStyle(compact: false))
                 .disabled(isConnecting)
                 .accessibilityIdentifier("pronto.onboarding.scanQRButton")
                 #endif
@@ -435,28 +569,35 @@ public struct ProntoOnboardingView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Run this on your Paseo host after installing the Paseo Pronto bridge plugin:")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
 
                 HStack(spacing: 10) {
                     Text(setupCommand)
                         .font(.caption.monospaced())
+                        .foregroundStyle(RelayColors.inkPrimary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Button(copiedCommand ? "Copied" : "Copy", systemImage: copiedCommand ? "checkmark" : "doc.on.doc") {
+                    Button {
                         copyToPasteboard(setupCommand)
                         copiedCommand = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copiedCommand = false
+                        }
+                    } label: {
+                        Label(copiedCommand ? "Copied" : "Copy", systemImage: copiedCommand ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.symbolEffect(.replace.downUp))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(RelayQuietButtonStyle(compact: true))
                 }
                 .padding(10)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .padding(.top, 8)
         }
         .font(.subheadline.weight(.medium))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(RelayColors.inkSecondary)
     }
 
     private func applyDraftIfPresent(_ draft: ProntoOnboardingDraft?) {
@@ -464,6 +605,9 @@ public struct ProntoOnboardingView: View {
         seedInput = draft.seed
         tailnetInput = draft.tailnet ?? ""
         portInput = draft.port ?? ""
+        if !tailnetInput.isEmpty || !portInput.isEmpty {
+            showAdvancedFields = true
+        }
         unverifiedSource = draft.source
         connectionError = nil
         qrParseError = nil
@@ -489,6 +633,7 @@ public struct ProntoOnboardingView: View {
                 let updated = try await services.connectSeed(resolved.url.absoluteString, tailnet: nil)
                 TailnetSuffixStore.recordSuffix(from: resolved.url)
                 unverifiedSource = nil
+                connectedCue.toggle()
                 onConnected?(updated)
             } catch {
                 connectionError = error.localizedDescription

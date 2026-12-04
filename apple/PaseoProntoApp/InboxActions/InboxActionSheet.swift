@@ -14,15 +14,19 @@ struct InboxActionSheet<Content: View>: View {
             HStack {
                 Text(title)
                     .font(.title2.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 closeButton
                     .keyboardShortcut(.cancelAction)
             }
             .padding()
+            .background(RelayColors.canvas)
             Divider()
+                .overlay(RelayColors.hairline)
             content
         }
+        .background(RelayColors.canvas)
         .frame(minWidth: 480, idealWidth: 540, minHeight: 460, idealHeight: 520)
         #else
         NavigationStack {

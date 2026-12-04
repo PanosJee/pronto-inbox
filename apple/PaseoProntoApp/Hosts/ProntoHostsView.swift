@@ -5,8 +5,6 @@ import SwiftUI
 
 /// Multiplatform fleet overview and host-health view showing live and cached hosts,
 /// non-blocking offline status banners, and route-preserving discovery actions.
-///
-/// Designed as a reusable surface for both T8 root navigation and T9 Adaptive Shell.
 public struct ProntoHostsView: View {
     @Environment(ProntoAppServices.self) private var services
 
@@ -43,33 +41,58 @@ public struct ProntoHostsView: View {
                 ProntoOfflineBanner()
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
-            Section {
-                fleetSummaryCard
+            if services.hosts.count > 1 {
+                Section {
+                    fleetSummaryCard
+                        .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 14))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
             }
 
             Section {
                 ForEach(sortedHosts) { host in
                     hostListItem(host)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
             } header: {
-                HStack {
-                    Text("Tailnet Fleet")
-                    Spacer()
-                    Text("\(connectedCount)/\(services.hosts.count) connected")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textCase(nil)
+                Text("Tailnet Fleet")
+                    .font(.caption.monospaced().weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Pronto discovers sibling Paseo bridges on your tailnet and keeps hosts inspectable when offline.")
+                        .font(.footnote)
+                        .foregroundStyle(RelayColors.inkSecondary)
+
+                    #if os(macOS)
+                    if let onAddHost {
+                        Button(action: onAddHost) {
+                            Label("Pair Bridge Host", systemImage: "plus")
+                        }
+                        .buttonStyle(RelayPrimaryButtonStyle(compact: true))
+                        .accessibilityIdentifier("pronto.hosts.pairButton")
+                    }
+                    #endif
                 }
-            } footer: {
-                Text("Pronto discovers other Paseo bridges on your tailnet. Hosts stay here when they go offline.")
+                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(RelayColors.canvas.ignoresSafeArea())
         #if os(macOS)
         .listStyle(.inset)
         #else
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         #endif
         .navigationTitle("Fleet")
         #if os(iOS)
@@ -86,22 +109,20 @@ public struct ProntoHostsView: View {
                 Button {
                     Task { await services.refreshFleet() }
                 } label: {
-                    if services.isRefreshing {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Label("Refresh Fleet", systemImage: "arrow.clockwise")
-                    }
+                    Label("Refresh Fleet", systemImage: "arrow.clockwise")
+                        .symbolEffect(.rotate, isActive: services.isRefreshing)
                 }
                 .disabled(services.isRefreshing)
                 .accessibilityIdentifier("pronto.hosts.refreshButton")
 
+                #if !os(macOS)
                 if let onAddHost {
                     Button(action: onAddHost) {
                         Label("Pair Bridge Host", systemImage: "plus")
                     }
                     .accessibilityIdentifier("pronto.hosts.pairButton")
                 }
+                #endif
             }
         }
         .onChange(of: services.activeRoute, initial: true) { _, newRoute in
@@ -129,6 +150,7 @@ public struct ProntoHostsView: View {
                     intentFeedback: feedback,
                     feedCounts: counts
                 )
+                .relayCardSurface(cornerRadius: 14, padding: 14)
             }
             .buttonStyle(.plain)
         } else {
@@ -143,6 +165,7 @@ public struct ProntoHostsView: View {
                     feedCounts: counts
                 )
             }
+            .relayCardSurface(cornerRadius: 14, padding: 14)
         }
     }
 
@@ -153,10 +176,11 @@ public struct ProntoHostsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(services.hosts.count) \(services.hosts.count == 1 ? "Host" : "Hosts")")
                         .font(.title3.weight(.semibold))
+                        .foregroundStyle(RelayColors.inkPrimary)
 
                     Text("\(connectedCount) connected")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                 }
 
                 Spacer()
@@ -165,28 +189,29 @@ public struct ProntoHostsView: View {
             }
 
             Divider()
+                .overlay(RelayColors.hairline)
 
             HStack(spacing: 12) {
-                laneMetric(label: "Waiting", count: counts.waiting, tint: counts.waiting > 0 ? .orange : .secondary)
-                laneMetric(label: "Running", count: counts.running, tint: counts.running > 0 ? .blue : .secondary)
-                laneMetric(label: "Review", count: counts.review, tint: counts.review > 0 ? .green : .secondary)
-                laneMetric(label: "Done", count: counts.done, tint: .secondary)
+                laneMetric(label: "Waiting", count: counts.waiting, tint: counts.waiting > 0 ? RelayColors.waiting : RelayColors.inkSecondary)
+                laneMetric(label: "Running", count: counts.running, tint: counts.running > 0 ? .accentColor : RelayColors.inkSecondary)
+                laneMetric(label: "Review", count: counts.review, tint: counts.review > 0 ? RelayColors.review : RelayColors.inkSecondary)
+                laneMetric(label: "Done", count: counts.done, tint: RelayColors.inkSecondary)
             }
         }
-        .padding(.vertical, 4)
+        .relayCardSurface(cornerRadius: 14, padding: 14)
     }
 
     private var fleetStatusBadge: some View {
         let allConnected = connectedCount == services.hosts.count && connectedCount > 0
         let label = allConnected ? "Live" : (connectedCount > 0 ? "Partial" : "Snapshot")
-        let tint: Color = allConnected ? .green : (connectedCount > 0 ? .orange : .secondary)
+        let tint: Color = allConnected ? RelayColors.review : (connectedCount > 0 ? RelayColors.waiting : RelayColors.inkSecondary)
 
         return HStack(spacing: 5) {
             Circle()
                 .fill(tint)
                 .frame(width: 7, height: 7)
             Text(label)
-                .font(.caption.weight(.medium))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(tint)
         }
         .padding(.horizontal, 9)
@@ -199,9 +224,10 @@ public struct ProntoHostsView: View {
             Text("\(count)")
                 .font(.title3.weight(.semibold).monospacedDigit())
                 .foregroundStyle(tint)
+                .contentTransition(.numericText())
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

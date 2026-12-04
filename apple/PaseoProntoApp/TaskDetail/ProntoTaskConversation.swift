@@ -3,67 +3,167 @@ import ProntoModels
 import SwiftUI
 
 struct ProntoTaskConversation: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable var state: ProntoTaskDetailState
     let detail: TaskDetail
     let isInteractive: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    ProntoDetailHeading(title: "Latest Reply", icon: "bubble.left")
-                    Spacer(minLength: 0)
-                    if isInteractive, let reply = prontoDetailNonblank(detail.lastReply) {
-                        ProntoDetailCopyButton(title: "Copy latest reply", value: reply)
-                    }
+        let outputs = outputEntries
+        let latestAssistantID = outputs.last(where: { $0.kind == .assistant })?.id
+        let latestRecordedReply = outputs.last(where: { $0.kind == .assistant }).flatMap { prontoDetailNonblank($0.text) }
+        let trailingReply: String? = if let reply = prontoDetailNonblank(detail.lastReply), reply != latestRecordedReply {
+            reply
+        } else {
+            nil
+        }
+
+        VStack(alignment: .leading, spacing: 14) {
+            if !outputs.isEmpty {
+                ForEach(outputs) { entry in
+                    outputEntryCard(entry, isLatestAssistant: entry.id == latestAssistantID)
                 }
-                if let reply = prontoDetailNonblank(detail.lastReply) {
-                    ProntoDetailMarkdown(source: reply, isSelectable: isInteractive)
-                        .accessibilityIdentifier("pronto.detail.latestReply")
-                } else {
-                    Text("No reply recorded yet.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                if let trailingReply {
+                    latestOutputCard(reply: trailingReply, at: detail.activity.lastMessageAt)
                 }
+            } else {
+                if let prompt = prontoDetailNonblank(detail.firstPrompt) {
+                    promptBubble(text: prompt, at: nil)
+                }
+                latestOutputCard(reply: prontoDetailNonblank(detail.lastReply), at: detail.activity.lastMessageAt)
             }
-            .prontoDetailSurface()
 
             ProntoTaskWorkSummary(state: state, work: detail.workSummary, isInteractive: isInteractive)
+        }
+    }
 
-            if let prompt = prontoDetailNonblank(detail.firstPrompt) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if isInteractive {
-                        HStack {
-                            detailDisclosure("First Prompt", icon: "text.alignleft", isExpanded: $state.showsFirstPrompt)
-                            Spacer(minLength: 0)
-                            ProntoDetailCopyButton(title: "Copy first prompt", value: prompt)
-                        }
-                    }
-                    if state.showsFirstPrompt {
-                        if !isInteractive { ProntoDetailHeading(title: "First Prompt", icon: "text.alignleft") }
-                        ProntoDetailMarkdown(source: prompt, isSelectable: isInteractive)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if !detail.timeline.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    if isInteractive {
-                        detailDisclosure("Timeline (\(detail.timeline.count))", icon: "clock", isExpanded: $state.showsTimeline)
-                    }
-                    if state.showsTimeline {
-                        if !isInteractive { ProntoDetailHeading(title: "Timeline", icon: "clock") }
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(detail.timeline) { entry in
-                                ProntoTaskTimelineRow(entry: entry, isInteractive: isInteractive)
-                                Divider()
-                            }
-                        }
-                    }
-                }
+    private var outputEntries: [TimelineEntry] {
+        detail.timeline.filter { entry in
+            guard prontoDetailNonblank(entry.text) != nil else { return false }
+            switch entry.kind {
+            case .user, .assistant, .error:
+                return true
+            case .tool, .plan, .checklist:
+                return false
             }
         }
+    }
+
+    @ViewBuilder
+    private func outputEntryCard(_ entry: TimelineEntry, isLatestAssistant: Bool) -> some View {
+        if let text = prontoDetailNonblank(entry.text) {
+            switch entry.kind {
+            case .user:
+                promptBubble(text: text, at: entry.at)
+            case .assistant:
+                let title: LocalizedStringKey = isLatestAssistant ? "Latest Output" : "Agent Output"
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        ProntoDetailHeading(title: title, icon: "text.bubble")
+                        Spacer(minLength: 4)
+                        Text(entry.at, format: .dateTime.hour().minute())
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(RelayColors.inkSecondary)
+                        if isInteractive {
+                            ProntoDetailCopyButton(
+                                title: isLatestAssistant ? "Copy latest reply" : "Copy output",
+                                value: text
+                            )
+                        }
+                    }
+                    let markdown = ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
+                    if isLatestAssistant {
+                        markdown.accessibilityIdentifier("pronto.detail.latestReply")
+                    } else {
+                        markdown
+                    }
+                }
+                .prontoDetailSurface()
+            case .error:
+                let dark = colorScheme == .dark
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Label("Error", systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(RelayColors.danger)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 4)
+                        Text(entry.at, format: .dateTime.hour().minute())
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(RelayColors.inkSecondary)
+                    }
+                    ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RelayColors.danger.opacity(dark ? 0.14 : 0.08),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(RelayColors.danger.opacity(0.35), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            case .tool, .plan, .checklist:
+                EmptyView()
+            }
+        }
+    }
+
+    private func promptBubble(text: String, at date: Date?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Label("Prompt", systemImage: "person")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if let date {
+                    Text(date, format: .dateTime.hour().minute())
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(RelayColors.inkSecondary)
+                }
+                if isInteractive {
+                    ProntoDetailCopyButton(title: "Copy prompt", value: text)
+                }
+            }
+            ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func latestOutputCard(reply: String?, at date: Date?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ProntoDetailHeading(title: "Latest Output", icon: "text.bubble")
+                Spacer(minLength: 4)
+                if let date {
+                    Text(date, format: .dateTime.hour().minute())
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(RelayColors.inkSecondary)
+                }
+                if isInteractive, let reply {
+                    ProntoDetailCopyButton(title: "Copy latest reply", value: reply)
+                }
+            }
+            if let reply {
+                ProntoDetailMarkdown(source: reply, isSelectable: isInteractive)
+                    .accessibilityIdentifier("pronto.detail.latestReply")
+            } else {
+                Text("No output recorded yet.")
+                    .font(.callout)
+                    .foregroundStyle(RelayColors.inkSecondary)
+            }
+        }
+        .prontoDetailSurface()
     }
 }
 
@@ -73,29 +173,24 @@ struct ProntoTaskWorkSummary: View {
     let isInteractive: Bool
 
     var body: some View {
-        if work.stepCount > 0 || work.toolCallCount > 0 || work.editedFileCount > 0 || !work.files.isEmpty {
+        if work.editedFileCount > 0 || !work.files.isEmpty {
+            let count = max(work.editedFileCount, work.files.count)
+            let editedLabel = LocalizedStringKey("^[\(count) file](inflect: true) edited")
             VStack(alignment: .leading, spacing: 7) {
-                if work.editedFileCount > 0 || !work.files.isEmpty {
-                    VStack(alignment: .leading, spacing: 3) {
-                        if work.files.isEmpty || !isInteractive {
-                            ProntoDetailHeading(title: "Edited \(work.editedFileCount) files", icon: "doc.on.doc")
-                        } else {
-                            detailDisclosure("Edited \(work.editedFileCount) files", icon: "doc.on.doc",
-                                             isExpanded: $state.showsChangedFiles)
-                        }
-                        if work.linesAdded > 0 || work.linesRemoved > 0 {
-                            ProntoDetailLineCounts(added: work.linesAdded, removed: work.linesRemoved)
-                        }
+                VStack(alignment: .leading, spacing: 3) {
+                    if work.files.isEmpty || !isInteractive {
+                        ProntoDetailHeading(title: editedLabel, icon: "doc.on.doc")
+                    } else {
+                        detailDisclosure(editedLabel, icon: "doc.on.doc", isExpanded: $state.showsChangedFiles)
                     }
-                    if state.showsChangedFiles && !work.files.isEmpty {
-                        Divider()
-                        ProntoTaskChangedFiles(files: work.files)
+                    if work.linesAdded > 0 || work.linesRemoved > 0 {
+                        ProntoDetailLineCounts(added: work.linesAdded, removed: work.linesRemoved)
                     }
                 }
-                if work.stepCount > 0 || work.toolCallCount > 0 {
-                    Text("\(work.stepCount) steps · \(work.toolCallCount) tool calls")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                if state.showsChangedFiles && !work.files.isEmpty {
+                    Divider()
+                        .overlay(RelayColors.hairline)
+                    ProntoTaskChangedFiles(files: work.files)
                 }
             }
             .prontoDetailSurface()
@@ -109,12 +204,12 @@ struct ProntoTaskFiles: View {
     let isInteractive: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
                 ProntoDetailHeading(title: "Changed Files", icon: "doc.on.doc")
                 Text("Recorded on \(hostName). Local file contents aren’t available here.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
                 if !detail.workSummary.files.isEmpty {
                     ProntoTaskChangedFiles(files: detail.workSummary.files)
                 }
@@ -125,7 +220,11 @@ struct ProntoTaskFiles: View {
                 if let diff = prontoDetailNonblank(entry.diff) {
                     VStack(alignment: .leading, spacing: 10) {
                         ProntoDetailHeading(title: "Recorded Diff", icon: "plus.forwardslash.minus")
-                        if let title = prontoDetailNonblank(entry.title) { Text(verbatim: title).font(.footnote) }
+                        if let title = prontoDetailNonblank(entry.title) {
+                            Text(verbatim: title)
+                                .font(.footnote)
+                                .foregroundStyle(RelayColors.inkSecondary)
+                        }
                         ProntoDetailCode(source: diff, isDiff: true, isSelectable: isInteractive)
                     }
                     .prontoDetailSurface()
@@ -159,6 +258,7 @@ private struct ProntoTaskChangedFiles: View {
     private func path(_ path: String) -> some View {
         Label(path, systemImage: "doc.text")
             .font(.footnote.monospaced())
+            .foregroundStyle(RelayColors.inkPrimary)
     }
 }
 
@@ -173,68 +273,45 @@ private struct ProntoDetailLineCounts: View {
             Text("+\(added)").foregroundStyle(palette.added)
             Text("−\(removed)").foregroundStyle(palette.destructive)
         }
-        .font(.caption.monospacedDigit())
+        .font(.caption.monospacedDigit().weight(.medium))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(added) lines added, \(removed) lines removed")
     }
 }
 
-private struct ProntoTaskTimelineRow: View {
-    let entry: TimelineEntry
-    let isInteractive: Bool
-
-    private var kind: (title: LocalizedStringKey, icon: String) {
-        switch entry.kind {
-        case .user: ("Prompt", "person")
-        case .assistant: ("Reply", "bubble.left")
-        case .tool: ("Tool", "terminal")
-        case .plan: ("Plan", "list.bullet.indent")
-        case .checklist: ("Checklist", "checklist")
-        case .error: ("Error", "exclamationmark.triangle")
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Label(kind.title, systemImage: kind.icon).fontWeight(.semibold)
-                if let title = prontoDetailNonblank(entry.title) { Text(verbatim: title) }
-                Spacer(minLength: 4)
-                Text(entry.at, format: .dateTime.hour().minute()).foregroundStyle(.secondary)
-            }
-            .font(.footnote)
-            if let status = prontoDetailNonblank(entry.status) {
-                Text(verbatim: status).font(.caption).foregroundStyle(.secondary)
-            }
-            if let text = prontoDetailNonblank(entry.text) {
-                ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
-            }
-            if let diff = prontoDetailNonblank(entry.diff) {
-                ProntoDetailCode(source: diff, isDiff: true, isSelectable: isInteractive)
-            }
-        }
-        .padding(.vertical, 8)
-    }
+func detailDisclosure(_ title: LocalizedStringKey, icon: String, isExpanded: Binding<Bool>) -> some View {
+    DetailDisclosureButton(title: title, icon: icon, isExpanded: isExpanded)
 }
 
-func detailDisclosure(_ title: LocalizedStringKey, icon: String, isExpanded: Binding<Bool>) -> some View {
-    Button {
-        isExpanded.wrappedValue.toggle()
-    } label: {
-        HStack {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.semibold))
-            Spacer(minLength: 4)
-            Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+private struct DetailDisclosureButton: View {
+    let title: LocalizedStringKey
+    let icon: String
+    @Binding var isExpanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion)) {
+                isExpanded.toggle()
+            }
+        } label: {
+            HStack {
+                Label(title, systemImage: icon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkPrimary)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
-        .frame(minHeight: 44)
-        .contentShape(.rect)
+        .buttonStyle(.plain)
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
     }
-    .buttonStyle(.plain)
-    .accessibilityValue(isExpanded.wrappedValue ? "Expanded" : "Collapsed")
 }
 
 struct ProntoDetailMarkdown: View {
@@ -256,7 +333,9 @@ struct ProntoDetailMarkdown: View {
                     ProntoDetailCode(source: String(block.text.characters), isSelectable: isSelectable)
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        if let prefix = block.prefix { Text(verbatim: prefix).foregroundStyle(.secondary) }
+                        if let prefix = block.prefix {
+                            Text(verbatim: prefix).foregroundStyle(RelayColors.inkSecondary)
+                        }
                         if isSelectable { paragraph(block).textSelection(.enabled) }
                         else { paragraph(block) }
                     }
@@ -264,6 +343,7 @@ struct ProntoDetailMarkdown: View {
             }
         }
         .font(.callout)
+        .foregroundStyle(RelayColors.inkPrimary)
         .fixedSize(horizontal: false, vertical: true)
         .environment(\.openURL, OpenURLAction { _ in .discarded })
     }
@@ -308,7 +388,7 @@ struct ProntoDetailMarkdown: View {
 
 struct ProntoDetailCode: View {
     @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .footnote) private var lineHeight: CGFloat = 17
+    @ScaledMetric(relativeTo: .footnote) private var lineHeight: CGFloat = 21
     let source: String
     var isDiff = false
     var isSelectable = false
@@ -320,13 +400,19 @@ struct ProntoDetailCode: View {
                 else { text }
             }
             .font(.footnote.monospaced())
+            .foregroundStyle(RelayColors.inkPrimary)
             .fixedSize()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
         }
-        .frame(height: min(208, lineHeight * CGFloat(source.split(separator: "\n", omittingEmptySubsequences: false).count) + 22))
+        .frame(height: min(228, lineHeight * CGFloat(source.split(separator: "\n", omittingEmptySubsequences: false).count) + 22))
         .scrollBounceBehavior(.basedOnSize)
-        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
+        .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 
     private var text: Text {
@@ -337,7 +423,7 @@ struct ProntoDetailCode: View {
             if index > 0 { result.append(AttributedString("\n")) }
             var segment = AttributedString(String(line))
             if line.hasPrefix("+++") || line.hasPrefix("---") || line.hasPrefix("@@") || line.hasPrefix("diff ") {
-                segment.foregroundColor = Color.secondary
+                segment.foregroundColor = RelayColors.inkSecondary
             } else if line.first == "+" {
                 segment.foregroundColor = palette.added
             } else if line.first == "-" {

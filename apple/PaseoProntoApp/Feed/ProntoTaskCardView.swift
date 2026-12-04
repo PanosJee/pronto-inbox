@@ -3,26 +3,31 @@ import ProntoModels
 import ProntoState
 import SwiftUI
 
-/// Quiet, Relay-styled triage row composed around `RelayTaskRow(task:)` and `RelayIdentity`.
-/// Keeps Better Paseo lane semantics, inline contextual actions, per-task pending state,
-/// read-only subtask guards, and offline labels without heavy card boxes or pill clutter.
+/// Relay-styled inbox triage card composed around `RelayTaskRow(task:)` and `RelayIdentity`.
+/// Carries Better Paseo task density (project, title, model/effort, workspace/branch, plan, subtasks,
+/// timers, permission/error context, and semantic action buttons) without duplicate labels.
 public struct ProntoTaskCardView: View {
     @Environment(ProntoAppServices.self) private var services
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let item: ProntoFeedItem
     private let actionController: ProntoTaskActionController
     private let showsHostName: Bool
+    private let isSelected: Bool
     private let onSelectTask: (ProntoTaskKey) -> Void
 
     public init(
         item: ProntoFeedItem,
         actionController: ProntoTaskActionController,
         showsHostName: Bool,
+        isSelected: Bool = false,
         onSelectTask: @escaping (ProntoTaskKey) -> Void
     ) {
         self.item = item
         self.actionController = actionController
         self.showsHostName = showsHostName
+        self.isSelected = isSelected
         self.onSelectTask = onSelectTask
     }
 
@@ -32,18 +37,23 @@ public struct ProntoTaskCardView: View {
     private var canMutate: Bool { actionController.canMutate(task) }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let accentTint: Color? = if item.isFailed {
+            RelayColors.danger
+        } else if item.pendingPermission != nil {
+            RelayColors.waiting
+        } else {
+            nil
+        }
+
+        VStack(alignment: .leading, spacing: 8) {
             if showsStatusHeader {
                 statusHeaderRow
             }
 
-            RelayTaskRow(task: task)
+            RelayTaskRow(task: task, isUnread: task.unread, showsLaneBadge: false)
 
-            if let metadataLine {
-                Text(metadataLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+            if showsMetadataChips {
+                metadataChipsStrip
             }
 
             if let permission = item.pendingPermission {
@@ -52,6 +62,8 @@ public struct ProntoTaskCardView: View {
 
             if let lastError = nonblank(task.lastError) {
                 errorSnippet(lastError)
+            } else if item.isFailed {
+                errorSnippet("Turn failed — open to inspect details.")
             }
 
             if let feedback {
@@ -60,18 +72,27 @@ public struct ProntoTaskCardView: View {
 
             if canMutate {
                 contextualActionsRow
+                    .animation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion), value: pendingAction)
             } else if let parentId = nonblank(task.parentId) {
                 readOnlyParentButton(parentId: parentId)
             }
         }
-        .padding(.vertical, 6)
-        .padding(.leading, item.isFailed ? 8 : 0)
+        .padding(.leading, accentTint != nil ? 8 : 0)
         .overlay(alignment: .leading) {
-            if item.isFailed {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(Color.red.opacity(0.75))
+            if let accentTint {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(accentTint)
                     .frame(width: 3)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .relayCardSurface(cornerRadius: 14, padding: 14)
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1.5)
+                    .allowsHitTesting(false)
             }
         }
         .accessibilityElement(children: .contain)
@@ -79,7 +100,7 @@ public struct ProntoTaskCardView: View {
     }
 
     private var showsStatusHeader: Bool {
-        task.unread || showsHostName || item.isHostOffline || liveTimerStartDate != nil || highContextRatio != nil
+        showsHostName || item.isHostOffline || liveTimerStartDate != nil || endedAgeDate != nil || highContextRatio != nil
     }
 
     private var liveTimerStartDate: Date? {
@@ -93,6 +114,15 @@ public struct ProntoTaskCardView: View {
         }
     }
 
+    private var endedAgeDate: Date? {
+        switch task.lane {
+        case .review, .done:
+            task.turnEndedAt
+        case .waiting, .running, .archived:
+            nil
+        }
+    }
+
     private var highContextRatio: Double? {
         guard let ratio = task.contextUsageRatio, ratio >= 0.80 else { return nil }
         return min(max(ratio, 0), 1)
@@ -100,31 +130,23 @@ public struct ProntoTaskCardView: View {
 
     private var statusHeaderRow: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            HStack(spacing: 6) {
-                if task.unread {
-                    Circle()
-                        .fill(Color.accentColor)
-                        .frame(width: 7, height: 7)
-                        .accessibilityLabel("Unread")
-                }
-
+            HStack(spacing: 8) {
                 if showsHostName {
-                    Text(item.hostName)
+                    Label(item.hostName, systemImage: "desktopcomputer")
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                         .lineLimit(1)
                 }
 
                 if item.isHostOffline {
                     let badge = item.reachability.badgeText(referenceDate: context.date)
-                    HStack(spacing: 3) {
-                        Image(systemName: item.reachability.systemImage)
-                            .accessibilityHidden(true)
-                        Text(badge)
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(item.reachability.tint)
-                    .lineLimit(1)
+                    Label(badge, systemImage: item.reachability.systemImage)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(item.reachability.tint)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(item.reachability.tint.opacity(0.12), in: Capsule())
+                        .lineLimit(1)
                 }
 
                 Spacer(minLength: 4)
@@ -132,15 +154,19 @@ public struct ProntoTaskCardView: View {
                 if let timerStart = liveTimerStartDate {
                     let clampedStart = min(timerStart, context.date)
                     HStack(spacing: 4) {
-                        Image(systemName: task.lane == .waiting ? "clock" : "timer")
+                        Image(systemName: task.lane == .waiting ? "clock.badge.exclamationmark" : "timer")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(ProntoFeedLane.tint(for: task.lane))
                             .accessibilityHidden(true)
                         Text(clampedStart, style: .timer)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(.caption.monospacedDigit().weight(.medium))
+                            .foregroundStyle(RelayColors.inkSecondary)
                     }
                     .accessibilityLabel(task.lane == .waiting ? "Waiting duration" : "Running duration")
+                } else if let ended = endedAgeDate {
+                    Text(HostReachabilityPresentation.compactRelative(from: ended, to: context.date))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(RelayColors.inkSecondary)
                 }
 
                 if let ratio = highContextRatio {
@@ -150,9 +176,12 @@ public struct ProntoTaskCardView: View {
         }
     }
 
-    private var metadataLine: String? {
-        var parts: [String] = []
+    private var showsMetadataChips: Bool {
+        modelLabel != nil || nonblank(task.workspaceName) != nil || task.planSummary != nil || totalSubtaskCount > 0
+    }
 
+    private var modelLabel: String? {
+        var parts: [String] = []
         if let model = nonblank(task.model) {
             parts.append(model)
         }
@@ -162,50 +191,103 @@ public struct ProntoTaskCardView: View {
         if let mode = nonblank(task.mode), mode.lowercased() != "default" {
             parts.append(mode)
         }
-        if let plan = task.planSummary, plan.total > 0 {
-            if let label = nonblank(plan.label) {
-                parts.append("Plan \(plan.completed)/\(plan.total) · \(label)")
-            } else {
-                parts.append("Plan \(plan.completed)/\(plan.total)")
-            }
-        }
-
-        let counts = task.subtaskCounts
-        let totalSubtasks = counts.waiting + counts.running + counts.failed + counts.done
-        if totalSubtasks > 0 {
-            var subParts: [String] = []
-            if counts.waiting > 0 { subParts.append("\(counts.waiting) waiting") }
-            if counts.running > 0 { subParts.append("\(counts.running) running") }
-            if counts.failed > 0 { subParts.append("\(counts.failed) failed") }
-            if counts.done > 0 { subParts.append("\(counts.done) done") }
-            let noun = totalSubtasks == 1 ? "subtask" : "subtasks"
-            parts.append("\(totalSubtasks) \(noun) (\(subParts.joined(separator: ", ")))")
-        }
-
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    private var totalSubtaskCount: Int {
+        task.subtaskCounts.running
+            + task.subtaskCounts.waiting
+            + task.subtaskCounts.failed
+            + task.subtaskCounts.done
+    }
+
+    private var metadataChipsStrip: some View {
+        RelayFlowLayout(spacing: 6, lineSpacing: 6) {
+            metadataChips
+        }
+    }
+
+    @ViewBuilder
+    private var metadataChips: some View {
+        if let label = modelLabel {
+            let tint = nonblank(task.provider).map { RelayIdentity.provider($0).tint } ?? RelayColors.inkSecondary
+            RelayTagChip(title: label, tint: tint, monospaced: true)
+        }
+
+        if let workspace = nonblank(task.workspaceName) {
+            RelayTagChip(title: workspace, symbol: "arrow.triangle.branch", tint: .accentColor, monospaced: true)
+        }
+
+        if let plan = task.planSummary, plan.total > 0 {
+            let text = if let label = nonblank(plan.label) {
+                "\(plan.completed)/\(plan.total) · \(label)"
+            } else {
+                "\(plan.completed)/\(plan.total) steps"
+            }
+            RelayTagChip(title: text, symbol: "checklist", tint: RelayColors.review)
+        }
+
+        if totalSubtaskCount > 0 {
+            subtaskCountsPill
+        }
+    }
+
+    private var subtaskCountsPill: some View {
+        let counts = task.subtaskCounts
+        return HStack(spacing: 5) {
+            Image(systemName: "point.3.connected.trianglepath.dotted")
+                .font(.caption2)
+                .foregroundStyle(RelayColors.inkSecondary)
+                .accessibilityHidden(true)
+
+            if counts.waiting > 0 {
+                Text("\(counts.waiting)W")
+                    .foregroundStyle(RelayColors.waiting)
+            }
+            if counts.running > 0 {
+                Text("\(counts.running)R")
+                    .foregroundStyle(Color.accentColor)
+            }
+            if counts.failed > 0 {
+                Text("\(counts.failed)F")
+                    .foregroundStyle(RelayColors.danger)
+            }
+            if counts.done > 0 {
+                Text("\(counts.done)D")
+                    .foregroundStyle(RelayColors.inkSecondary)
+            }
+        }
+        .font(.caption.monospacedDigit().weight(.semibold))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(RelayColors.surfaceSunken, in: Capsule())
+        .accessibilityLabel(
+            "Subtasks: \(counts.waiting) waiting, \(counts.running) running, \(counts.failed) failed, \(counts.done) done"
+        )
+    }
+
     private func permissionSnippet(_ permission: PendingPermission) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: permissionIcon(for: permission.kind))
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(RelayColors.waiting)
                     .accessibilityHidden(true)
                 Text(permission.summary)
-                    .font(.footnote.weight(.medium))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkPrimary)
                     .lineLimit(2)
             }
 
             if let command = nonblank(permission.command) {
                 Text(command)
                     .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
                     .lineLimit(2)
             } else if let diff = nonblank(permission.diff) {
                 Text(diff)
                     .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
                     .lineLimit(2)
             } else if let questions = permission.questions, !questions.isEmpty {
                 Text(
@@ -214,39 +296,40 @@ public struct ProntoTaskCardView: View {
                         : "\(questions.count) structured questions require answers"
                 )
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
             }
         }
-        .padding(.leading, 8)
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 1)
-                .fill(Color.orange.opacity(0.65))
-                .frame(width: 2)
-        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func errorSnippet(_ message: String) -> some View {
-        Text(message)
-            .font(.caption)
-            .foregroundStyle(.red)
-            .lineLimit(2)
-            .padding(.leading, 8)
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(Color.red.opacity(0.65))
-                    .frame(width: 2)
-            }
+        let dark = colorScheme == .dark
+        return HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(RelayColors.danger)
+                .accessibilityHidden(true)
+            Text(message)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(RelayColors.danger)
+                .lineLimit(2)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RelayColors.danger.opacity(dark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func feedbackRow(_ feedback: ProntoTaskFeedback) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(RelayColors.waiting)
                 .accessibilityHidden(true)
             Text(feedback.message)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button {
@@ -254,7 +337,7 @@ public struct ProntoTaskCardView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss action error")
@@ -264,13 +347,14 @@ public struct ProntoTaskCardView: View {
     @ViewBuilder
     private var contextualActionsRow: some View {
         if let pendingAction {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)
                 Text(pendingAction.label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(RelayColors.inkSecondary)
             }
+            .contentTransition(.opacity)
             .padding(.top, 2)
         } else if showsContextualButtons {
             HStack(spacing: 8) {
@@ -286,11 +370,10 @@ public struct ProntoTaskCardView: View {
 
                 if item.isHostOffline {
                     Text("Host offline")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(RelayColors.inkSecondary)
                 }
             }
-            .controlSize(.small)
             .padding(.top, 2)
         }
     }
@@ -329,10 +412,12 @@ public struct ProntoTaskCardView: View {
                 }
             }
         } label: {
-            Text(needsAnswers ? "Answer…" : "Allow")
+            Label(
+                needsAnswers ? "View questions" : "Allow",
+                systemImage: needsAnswers ? "list.bullet.clipboard" : "checkmark"
+            )
         }
-        .buttonStyle(.borderedProminent)
-        .tint(item.isHostOffline ? .secondary : .accentColor)
+        .buttonStyle(RelayPrimaryButtonStyle(compact: true))
         .accessibilityHint(
             item.isHostOffline
                 ? "Host offline; tapping reports unreachable host."
@@ -350,9 +435,9 @@ public struct ProntoTaskCardView: View {
                 )
             }
         } label: {
-            Text("Deny")
+            Label("Deny", systemImage: "xmark")
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(RelayDestructiveButtonStyle(compact: true))
         .accessibilityHint(
             item.isHostOffline
                 ? "Host offline; tapping reports unreachable host."
@@ -372,9 +457,9 @@ public struct ProntoTaskCardView: View {
                 )
             }
         } label: {
-            Text("Stop")
+            Label("Stop", systemImage: "stop.fill")
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(RelayDestructiveButtonStyle(compact: true))
         .accessibilityHint(
             item.isHostOffline
                 ? "Host offline; tapping reports unreachable host."
@@ -395,9 +480,12 @@ public struct ProntoTaskCardView: View {
                 )
             }
         } label: {
-            Text(task.unread ? "Mark Read" : "Keep Unread")
+            Label(
+                task.unread ? "Mark Read" : "Keep Unread",
+                systemImage: task.unread ? "envelope.open" : "envelope.badge"
+            )
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(RelayQuietButtonStyle(compact: true))
         .accessibilityIdentifier("pronto.feed.action.readToggle.\(item.key.taskId)")
 
         Button {
@@ -410,9 +498,9 @@ public struct ProntoTaskCardView: View {
                 )
             }
         } label: {
-            Text("Archive")
+            Label("Archive", systemImage: "archivebox")
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(RelayQuietButtonStyle(compact: true))
         .accessibilityIdentifier("pronto.feed.action.archive.\(item.key.taskId)")
     }
 
@@ -421,9 +509,8 @@ public struct ProntoTaskCardView: View {
             onSelectTask(ProntoTaskKey(hostId: task.hostId, taskId: parentId))
         } label: {
             Label("Open Parent Task", systemImage: "arrow.up.left")
-                .font(.caption)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(RelayQuietButtonStyle(compact: true))
         .accessibilityHint("Navigates to the parent task that owns this read-only subagent.")
     }
 
@@ -457,9 +544,9 @@ public struct ProntoContextRingBadge: View {
     }
 
     private var tint: Color {
-        if ratio >= 0.92 { return .red }
-        if ratio >= 0.80 { return .orange }
-        return .secondary
+        if ratio >= 0.92 { return RelayColors.danger }
+        if ratio >= 0.80 { return RelayColors.waiting }
+        return RelayColors.inkSecondary
     }
 
     public var body: some View {
@@ -476,7 +563,7 @@ public struct ProntoContextRingBadge: View {
             .accessibilityHidden(true)
 
             Text("\(percentage)%")
-                .font(.caption2.monospacedDigit().weight(.medium))
+                .font(.caption2.monospacedDigit().weight(.semibold))
                 .foregroundStyle(tint)
         }
         .accessibilityElement(children: .combine)

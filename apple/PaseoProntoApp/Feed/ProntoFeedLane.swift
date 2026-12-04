@@ -18,24 +18,22 @@ public enum ProntoFeedLane {
         }
     }
 
-    public static func systemImage(for lane: TaskSummary.Lane) -> String {
+    static func relayKind(for lane: TaskSummary.Lane) -> RelayLaneKind {
         switch lane {
-        case .waiting: "hourglass"
-        case .running: "play.circle"
-        case .review: "eye"
-        case .done: "checkmark.circle"
-        case .archived: "archivebox"
+        case .waiting: .waiting
+        case .running: .running
+        case .review: .review
+        case .done: .done
+        case .archived: .archived
         }
     }
 
+    public static func systemImage(for lane: TaskSummary.Lane) -> String {
+        relayKind(for: lane).symbol
+    }
+
     public static func tint(for lane: TaskSummary.Lane) -> Color {
-        switch lane {
-        case .waiting: .orange
-        case .running: .blue
-        case .review: .green
-        case .done: .secondary
-        case .archived: .secondary
-        }
+        relayKind(for: lane).tint
     }
 
     public static func shortcutKey(for lane: TaskSummary.Lane) -> KeyEquivalent? {
@@ -53,7 +51,7 @@ public enum ProntoFeedLane {
         case .waiting:
             ("Nothing Waiting", "checkmark.shield", "Agents waiting on permission approvals or answers will appear here.")
         case .running:
-            ("No Active Turns", "bolt.horizontal.circle", "Running agent turns and active parent tasks will appear here.")
+            ("No Active Turns", "play.circle", "Running agent turns and active parent tasks will appear here.")
         case .review:
             ("All Caught Up", "eye.slash", "Unread finished turns and failed tasks needing review will appear here.")
         case .done:

@@ -21,6 +21,7 @@ struct ProntoFleetStatusWidget: Widget {
 private struct ProntoFleetStatusWidgetView: View {
     let entry: ProntoFleetStatusEntry
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     private var destination: URL? {
         if entry.isPreview { return nil }
@@ -53,7 +54,7 @@ private struct ProntoFleetStatusWidgetView: View {
             }
         case .accessoryCircular:
             VStack(spacing: 0) {
-                Image(systemName: entry.connection == nil && entry.availability == .ready ? "hourglass" : entry.statusSymbol)
+                Image(systemName: entry.connection == nil && entry.availability == .ready ? RelayLaneKind.waiting.symbol : entry.statusSymbol)
                 if entry.availability == .ready {
                     Text(entry.waitingCount, format: .number).font(.headline.monospacedDigit()).privacySensitive()
                 }
@@ -85,11 +86,13 @@ private struct ProntoFleetStatusWidgetView: View {
                     ledger.font(.subheadline.monospacedDigit()).privacySensitive()
                     Spacer(minLength: 0)
                     Divider()
+                        .overlay(RelayColors.hairline)
                     if entry.connection != nil || entry.isPreview {
                         Label(entry.statusTitle, systemImage: entry.statusSymbol)
                             .font(.caption2.weight(.semibold))
+                            .foregroundStyle(RelayColors.waiting)
                     }
-                    entry.timestamp.font(.caption2).foregroundStyle(.secondary)
+                    entry.timestamp.font(.caption2).foregroundStyle(RelayColors.inkSecondary)
                 } else {
                     ProntoWidgetUnavailable(entry: entry)
                     Spacer(minLength: 0)
@@ -102,28 +105,29 @@ private struct ProntoFleetStatusWidgetView: View {
     }
 
     private var ledger: some View {
-        VStack(spacing: 2) {
-            lane("Waiting", symbol: "hourglass", count: entry.waitingCount)
-            lane("Running", symbol: "waveform.path.ecg", count: entry.runningCount)
-            lane("Review", symbol: "text.magnifyingglass", count: entry.reviewCount)
+        VStack(spacing: 3) {
+            lane("Waiting", kind: .waiting, count: entry.waitingCount)
+            lane("Running", kind: .running, count: entry.runningCount)
+            lane("Review", kind: .review, count: entry.reviewCount)
         }
     }
 
-    private func lane(_ title: LocalizedStringKey, symbol: String, count: Int) -> some View {
-        HStack(spacing: 4) {
-            Label(title, systemImage: symbol)
+    private func lane(_ title: LocalizedStringKey, kind: RelayLaneKind, count: Int) -> some View {
+        let tint = (renderingMode == .fullColor && count > 0) ? kind.tint : RelayColors.inkSecondary
+        return HStack(spacing: 5) {
+            Label {
+                Text(title)
+                    .foregroundStyle(RelayColors.inkPrimary)
+            } icon: {
+                Image(systemName: kind.symbol)
+                    .foregroundStyle(tint)
+                    .widgetAccentable()
+            }
             Spacer(minLength: 3)
-            Text(count, format: .number).fontWeight(.semibold)
+            Text(count, format: .number)
+                .fontWeight(.semibold)
+                .foregroundStyle(count > 0 ? tint : RelayColors.inkSecondary)
         }
         .accessibilityElement(children: .combine)
     }
 }
-
-#if DEBUG
-#Preview("Offline fleet", as: .systemSmall) {
-    ProntoFleetStatusWidget()
-} timeline: {
-    ProntoFleetStatusEntry.preview(approvals: false, offline: true)
-    ProntoFleetStatusEntry.unavailable(.sharedStorageUnavailable)
-}
-#endif

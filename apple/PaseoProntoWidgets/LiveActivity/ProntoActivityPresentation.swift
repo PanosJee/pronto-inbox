@@ -67,7 +67,7 @@ nonisolated struct ProntoActivityPresentation {
 
     var symbol: String {
         switch phase {
-        case .running: "terminal.fill"
+        case .running: RelayLaneKind.running.symbol
         case .waitingPermission: permission?.kind == .question ? "questionmark.bubble.fill" : "hand.raised.fill"
         case .completed: "checkmark.circle.fill"
         case .failed: "exclamationmark.triangle.fill"
@@ -78,11 +78,11 @@ nonisolated struct ProntoActivityPresentation {
 
     var tint: Color {
         switch phase {
-        case .running: .blue
-        case .waitingPermission, .offline: .orange
-        case .completed: .green
-        case .failed: .red
-        case .canceled: .gray
+        case .running: RelayLaneKind.running.tint
+        case .waitingPermission, .offline: RelayLaneKind.waiting.tint
+        case .completed: RelayLaneKind.review.tint
+        case .failed: RelayColors.danger
+        case .canceled: RelayColors.inkSecondary
         }
     }
 

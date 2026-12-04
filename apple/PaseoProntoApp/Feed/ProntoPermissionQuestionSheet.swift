@@ -7,6 +7,8 @@ import SwiftUI
 public struct ProntoPermissionQuestionSheet: View {
     @Environment(ProntoAppServices.self) private var services
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let request: ProntoPermissionQuestionRequest
     private let actionController: ProntoTaskActionController
@@ -60,83 +62,136 @@ public struct ProntoPermissionQuestionSheet: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
-                if request.isHostOffline {
-                    Section {
-                        Label {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if request.isHostOffline {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "icloud.slash")
+                                .foregroundStyle(RelayColors.waiting)
+                                .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Host offline")
                                     .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(RelayColors.inkPrimary)
                                 Text("\(request.hostName) is currently unreachable. Submitting will report an offline error until reconnected.")
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(RelayColors.inkSecondary)
                             }
-                        } icon: {
-                            Image(systemName: "icloud.slash")
-                                .foregroundStyle(.orange)
+                        }
+                        .relayCardSurface(cornerRadius: 14, padding: 14)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(RelayColors.waiting.opacity(0.38), lineWidth: 1)
+                                .allowsHitTesting(false)
                         }
                     }
-                }
 
-                Section {
                     VStack(alignment: .leading, spacing: 6) {
+                        Text("PERMISSION REQUEST")
+                            .font(.caption2.monospaced().weight(.semibold))
+                            .foregroundStyle(RelayColors.inkSecondary)
                         Text(request.taskTitle)
                             .font(.headline)
-                        Text(request.permission.summary)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 2)
-                } header: {
-                    Text("Permission Request")
-                }
-
-                if questions.isEmpty {
-                    Section("Answer Required") {
-                        TextField("Enter your response", text: $fallbackAnswer, axis: .vertical)
-                            .lineLimit(2...5)
-                            .disabled(isSubmitting)
-                            .accessibilityIdentifier("pronto.questionSheet.fallbackInput")
-                    }
-                } else {
-                    ForEach(questions) { question in
-                        Section {
-                            Text(question.prompt)
-                                .font(.subheadline.weight(.medium))
-
-                            if question.options.isEmpty {
-                                TextField(
-                                    "Enter answer",
-                                    text: freeformBinding(for: question.id),
-                                    axis: .vertical
-                                )
-                                .lineLimit(2...4)
-                                .disabled(isSubmitting)
-                            } else {
-                                ForEach(question.options, id: \.self) { option in
-                                    optionRow(option, for: question)
-                                }
-                            }
-                        } footer: {
-                            Text(question.multiple ? "Select one or more options." : "Select one option.")
+                            .foregroundStyle(RelayColors.inkPrimary)
+                        if request.permission.summary != request.taskTitle {
+                            Text(request.permission.summary)
+                                .font(.subheadline)
+                                .foregroundStyle(RelayColors.inkSecondary)
                         }
                     }
-                }
+                    .relayCardSurface(cornerRadius: 14, padding: 14)
 
-                Section("Optional Denial Note") {
-                    TextField("Reason if denying (optional)", text: $denyReason)
-                        .disabled(isSubmitting)
-                }
+                    if questions.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Answer Required")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(RelayColors.inkPrimary)
 
-                if let inlineError {
-                    Section {
+                            TextField("Enter your response", text: $fallbackAnswer, axis: .vertical)
+                                .textFieldStyle(.plain)
+                                .lineLimit(2...5)
+                                .padding(11)
+                                .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                        .allowsHitTesting(false)
+                                }
+                                .disabled(isSubmitting)
+                                .accessibilityIdentifier("pronto.questionSheet.fallbackInput")
+                        }
+                        .relayCardSurface(cornerRadius: 14, padding: 14)
+                    } else {
+                        ForEach(questions) { question in
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(question.multiple ? "SELECT ONE OR MORE" : "SELECT ONE")
+                                    .font(.caption2.monospaced().weight(.semibold))
+                                    .foregroundStyle(RelayColors.inkSecondary)
+
+                                Text(question.prompt)
+                                    .font(.headline)
+                                    .foregroundStyle(RelayColors.inkPrimary)
+
+                                if question.options.isEmpty {
+                                    TextField(
+                                        "Enter answer",
+                                        text: freeformBinding(for: question.id),
+                                        axis: .vertical
+                                    )
+                                    .textFieldStyle(.plain)
+                                    .lineLimit(2...4)
+                                    .padding(11)
+                                    .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                            .allowsHitTesting(false)
+                                    }
+                                    .disabled(isSubmitting)
+                                } else {
+                                    VStack(spacing: 8) {
+                                        ForEach(question.options, id: \.self) { option in
+                                            optionRow(option, for: question)
+                                        }
+                                    }
+                                }
+                            }
+                            .relayCardSurface(cornerRadius: 14, padding: 14)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Optional Denial Note")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(RelayColors.inkPrimary)
+                        TextField("Reason if denying (optional)", text: $denyReason)
+                            .textFieldStyle(.plain)
+                            .padding(11)
+                            .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
+                            .disabled(isSubmitting)
+                    }
+                    .relayCardSurface(cornerRadius: 14, padding: 14)
+
+                    if let inlineError {
                         Label(inlineError, systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(RelayColors.danger)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RelayColors.danger.opacity(colorScheme == .dark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                 }
-
-                Section {
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(RelayColors.canvas.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 8) {
                     Button {
                         submitApprove()
                     } label: {
@@ -144,13 +199,14 @@ public struct ProntoPermissionQuestionSheet: View {
                             if actionController.pendingAction(for: request.taskKey) == .approving {
                                 ProgressView()
                                     .controlSize(.small)
+                                    .tint(.white)
                             }
                             Text(request.isHostOffline ? "Submit & Approve (Host Offline)" : "Submit & Approve")
-                                .fontWeight(.semibold)
                         }
+                        .contentTransition(.opacity)
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(RelayPrimaryButtonStyle(compact: false, fullWidth: true))
                     .disabled(!canSubmitApproval)
                     .accessibilityIdentifier("pronto.questionSheet.approveButton")
 
@@ -164,13 +220,24 @@ public struct ProntoPermissionQuestionSheet: View {
                             }
                             Text("Deny Permission")
                         }
+                        .contentTransition(.opacity)
                         .frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(RelayDestructiveButtonStyle(compact: false, fullWidth: true))
                     .disabled(isSubmitting)
                     .accessibilityIdentifier("pronto.questionSheet.denyButton")
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(RelayColors.surface)
+                .overlay(alignment: .top) {
+                    Rectangle()
+                        .fill(RelayColors.hairline)
+                        .frame(height: 1)
+                        .allowsHitTesting(false)
+                }
             }
-            .navigationTitle("Answer to Approve")
+            .navigationTitle("Answer Questions")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -182,7 +249,7 @@ public struct ProntoPermissionQuestionSheet: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 460, idealWidth: 520, minHeight: 420, idealHeight: 520)
+        .frame(minWidth: 480, idealWidth: 540, minHeight: 460, idealHeight: 560)
         #endif
         .interactiveDismissDisabled(isSubmitting)
     }
@@ -196,18 +263,35 @@ public struct ProntoPermissionQuestionSheet: View {
         }
 
         return Button {
-            toggleOption(option, for: question)
+            withAnimation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion)) {
+                toggleOption(option, for: question)
+            }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: symbolName)
-                    .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(isSelected ? Color.accentColor : RelayColors.inkSecondary)
                     .accessibilityHidden(true)
+
                 Text(option)
-                    .foregroundStyle(.primary)
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(RelayColors.inkPrimary)
+                    .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .contentShape(Rectangle())
-            .frame(minHeight: 36)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .frame(minHeight: 48)
+            .background(
+                isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.10) : RelayColors.surfaceSunken,
+                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.65) : RelayColors.hairline, lineWidth: isSelected ? 1.5 : 1)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(isSubmitting)

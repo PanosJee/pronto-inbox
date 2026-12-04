@@ -52,6 +52,7 @@ public struct ProntoHostDetailView: View {
                 ProntoOfflineBanner(scopeHostId: host.hostId)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
             Section("Status") {
@@ -63,13 +64,13 @@ public struct ProntoHostDetailView: View {
 
                 LabeledContent("Role") {
                     Text(isVerifiedSeed ? "Verified Seed Host" : "Discovered Peer")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                 }
 
                 if let syncedAt = feed?.generatedAt ?? presentation.lastSeenAt {
                     LabeledContent("Last Synced") {
                         Text(syncedAt, format: .relative(presentation: .named))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(RelayColors.inkSecondary)
                     }
                 }
 
@@ -77,16 +78,17 @@ public struct ProntoHostDetailView: View {
                     LabeledContent("Paseo Version") {
                         Text(version)
                             .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(RelayColors.inkSecondary)
                     }
                 }
             }
+            .listRowBackground(RelayColors.surface)
 
             Section("Endpoint") {
                 LabeledContent("Cached Route") {
                     Text(host.baseUrl.absoluteString)
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                         .textSelection(.enabled)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -96,11 +98,12 @@ public struct ProntoHostDetailView: View {
                     LabeledContent("MagicDNS") {
                         Text(host.dnsName)
                             .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(RelayColors.inkSecondary)
                             .textSelection(.enabled)
                     }
                 }
             }
+            .listRowBackground(RelayColors.surface)
 
             Section("Cached Lanes") {
                 let counts = feed?.counts
@@ -111,20 +114,24 @@ public struct ProntoHostDetailView: View {
                     LabeledContent("Done", value: "\(done)")
                 }
             }
+            .listRowBackground(RelayColors.surface)
 
             if let feedback = services.intentFeedbackByHost[host.hostId] {
                 Section("Recent Action Feedback") {
                     VStack(alignment: .leading, spacing: 4) {
                         Label(feedback.message, systemImage: "exclamationmark.triangle")
                             .font(.subheadline)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(RelayColors.waiting)
                         Text(feedback.recordedAt, format: .relative(presentation: .named))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(RelayColors.inkSecondary)
                     }
                 }
+                .listRowBackground(RelayColors.surface)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(RelayColors.canvas.ignoresSafeArea())
         #if os(macOS)
         .listStyle(.inset)
         #else
@@ -135,12 +142,8 @@ public struct ProntoHostDetailView: View {
                 Button {
                     refreshHost(host.hostId)
                 } label: {
-                    if isRefreshingHost {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Label("Refresh Host", systemImage: "arrow.clockwise")
-                    }
+                    Label("Refresh Host", systemImage: "arrow.clockwise")
+                        .symbolEffect(.rotate, isActive: isRefreshingHost)
                 }
                 .disabled(isRefreshingHost || services.isRefreshing)
             }

@@ -64,8 +64,6 @@ final class ProntoTaskDetailState {
     let key: ProntoTaskKey
     var draft = ""
     var section: Section = .messages
-    var showsFirstPrompt = false
-    var showsTimeline = false
     var showsChangedFiles = false
     private(set) var questionID: String?
     var selectedAnswers: [String: [String]] = [:]

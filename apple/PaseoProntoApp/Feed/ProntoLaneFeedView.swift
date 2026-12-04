@@ -8,6 +8,9 @@ import SwiftUI
 /// while the primary toolbar consistently exposes refresh and the inbox actions menu.
 public struct ProntoLaneFeedView: View {
     @Environment(ProntoAppServices.self) private var services
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Namespace private var lanePillNamespace
 
     private let actionController: ProntoTaskActionController
     private let showsLaneTabs: Bool
@@ -49,21 +52,13 @@ public struct ProntoLaneFeedView: View {
         ProntoFeedLane.triageLanes.contains(services.selectedLane) ? services.selectedLane : .waiting
     }
 
-    private var activeLaneBinding: Binding<TaskSummary.Lane> {
-        Binding(
-            get: { activeLane },
-            set: { newLane in
-                if services.selectedLane != newLane {
-                    services.selectedLane = newLane
-                    actionController.emitSelectionHaptic()
-                }
-            }
-        )
+    private var activeLaneCount: Int {
+        ProntoFeedQuery.count(for: activeLane, in: laneCounts)
     }
 
     private var navigationTitleText: String {
         if showsLaneTabs {
-            return selectedHostName ?? "Triage"
+            return selectedHostName ?? "Inbox"
         }
         let laneTitle = ProntoFeedLane.title(for: activeLane)
         if let selectedHostName {
@@ -76,49 +71,37 @@ public struct ProntoLaneFeedView: View {
         VStack(spacing: 0) {
             if showsLaneTabs {
                 laneTabsBar
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-
-                Divider()
             }
 
-            #if os(iOS)
-            if allowsHorizontalLaneSwipe && showsLaneTabs {
-                TabView(selection: activeLaneBinding) {
-                    ForEach(ProntoFeedLane.triageLanes, id: \.self) { lane in
-                        laneList(for: lane)
-                            .tag(lane)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-            } else {
-                laneList(for: activeLane)
-            }
-            #else
             laneList(for: activeLane)
-            #endif
         }
+        .background(RelayColors.canvas.ignoresSafeArea())
         .navigationTitle(navigationTitleText)
+        .navigationSubtitle(Text("^[\(activeLaneCount) task](inflect: true)"))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             if showsSidebarFallbackChrome && services.hosts.count > 1 {
+                #if os(iOS)
+                ToolbarItem(placement: .topBarLeading) {
+                    hostFilterMenu
+                }
+                #else
                 ToolbarItem(placement: .navigation) {
                     hostFilterMenu
                 }
+                #endif
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     Task { await services.refreshFleet(hostId: services.selectedHostId) }
                 } label: {
-                    if services.isRefreshing {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Label("Refresh Fleet", systemImage: "arrow.clockwise")
-                    }
+                    Label("Refresh Fleet", systemImage: "arrow.clockwise")
+                        .symbolEffect(.rotate, isActive: services.isRefreshing)
                 }
                 .disabled(services.isRefreshing)
                 .accessibilityIdentifier("pronto.feed.refreshButton")
@@ -132,14 +115,23 @@ public struct ProntoLaneFeedView: View {
         }
     }
 
+    @ViewBuilder
     private var laneTabsBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(ProntoFeedLane.triageLanes, id: \.self) { lane in
-                    laneTabButton(for: lane)
-                }
+        let strip = HStack(spacing: 6) {
+            ForEach(ProntoFeedLane.triageLanes, id: \.self) { lane in
+                laneTabButton(for: lane)
             }
-            .padding(.horizontal, 2)
+        }
+        .padding(.horizontal, 2)
+
+        ScrollView(.horizontal, showsIndicators: false) {
+            if !reduceTransparency {
+                GlassEffectContainer(spacing: 6) {
+                    strip
+                }
+            } else {
+                strip
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pronto.feed.laneTabs")
@@ -152,35 +144,49 @@ public struct ProntoLaneFeedView: View {
         let title = ProntoFeedLane.title(for: lane)
 
         return Button {
-            withAnimation(.snappy(duration: 0.2)) {
-                activeLaneBinding.wrappedValue = lane
+            withAnimation(RelayMotion.spring(RelayMotion.laneSwitch, reduceMotion: reduceMotion)) {
+                if services.selectedLane != lane {
+                    services.selectedLane = lane
+                    actionController.emitSelectionHaptic()
+                }
             }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: ProntoFeedLane.systemImage(for: lane))
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(isSelected ? tint : .secondary)
+                    .foregroundStyle(isSelected ? tint : RelayColors.inkSecondary)
                     .accessibilityHidden(true)
 
                 Text(title)
                     .font(.footnote.weight(isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
+                    .foregroundStyle(isSelected ? RelayColors.inkPrimary : RelayColors.inkSecondary)
 
-                Text("\(count)")
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(count > 0 && (isSelected || lane != .done) ? tint : .secondary)
+                if count > 0 || isSelected {
+                    Text("\(count)")
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(count > 0 && lane != .done ? tint : RelayColors.inkSecondary)
+                        .contentTransition(.numericText())
+                }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(minHeight: 34)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .frame(minHeight: 38)
             .background {
-                Capsule()
-                    .fill(isSelected ? tint.opacity(0.14) : Color.secondary.opacity(0.08))
-                    .overlay {
-                        Capsule()
-                            .strokeBorder(isSelected ? tint.opacity(0.4) : Color.clear, lineWidth: 1)
-                    }
+                if isSelected {
+                    Capsule()
+                        .fill(RelayColors.surface)
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(tint.opacity(0.45), lineWidth: 1)
+                        }
+                        .matchedGeometryEffect(id: "activeLanePill", in: lanePillNamespace)
+                } else {
+                    Capsule()
+                        .fill(RelayColors.surfaceSunken.opacity(0.75))
+                }
             }
+            .contentShape(Capsule())
+            .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(count) \(count == 1 ? "task" : "tasks")")
@@ -209,7 +215,8 @@ public struct ProntoLaneFeedView: View {
 
         VStack(spacing: 0) {
             ProntoOfflineBanner(scopeHostId: services.selectedHostId)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
+                .padding(.top, 4)
 
             if items.isEmpty {
                 emptyLaneView(for: lane)
@@ -219,9 +226,13 @@ public struct ProntoLaneFeedView: View {
                     ForEach(items) { item in
                         taskRow(for: item)
                             .tag(item.key)
-                            .listRowSeparator(.visible)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .background(RelayColors.canvas)
                 #if os(macOS)
                 .listStyle(.inset)
                 #else
@@ -237,14 +248,16 @@ public struct ProntoLaneFeedView: View {
     @ViewBuilder
     private func taskRow(for item: ProntoFeedItem) -> some View {
         let canMutate = actionController.canMutate(item.task)
+        let isSelected = services.selectedTaskKey == item.key
 
         ProntoTaskCardView(
             item: item,
             actionController: actionController,
             showsHostName: showsHostNamesOnRows,
+            isSelected: isSelected,
             onSelectTask: onSelectTask
         )
-        .contentShape(Rectangle())
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onTapGesture {
             onSelectTask(item.key)
         }
@@ -294,7 +307,7 @@ public struct ProntoLaneFeedView: View {
                 } label: {
                     Label("Allow", systemImage: "checkmark")
                 }
-                .tint(.green)
+                .tint(RelayColors.review)
             }
         } else if item.task.lane == .review || item.task.lane == .done {
             Button {
@@ -312,7 +325,7 @@ public struct ProntoLaneFeedView: View {
                     systemImage: item.task.unread ? "envelope.open" : "envelope.badge"
                 )
             }
-            .tint(.blue)
+            .tint(.accentColor)
         }
     }
 
@@ -357,7 +370,7 @@ public struct ProntoLaneFeedView: View {
             } label: {
                 Label("Archive", systemImage: "archivebox")
             }
-            .tint(.orange)
+            .tint(RelayColors.waiting)
         }
     }
 
@@ -469,23 +482,36 @@ public struct ProntoLaneFeedView: View {
 
     private func emptyLaneView(for lane: TaskSummary.Lane) -> some View {
         let empty = ProntoFeedLane.emptyState(for: lane)
-        return ContentUnavailableView {
-            Label(empty.title, systemImage: empty.symbol)
-        } description: {
-            if let selectedHostName {
-                Text("\(empty.description) Filtered to \(selectedHostName).")
-            } else {
-                Text(empty.description)
-            }
-        } actions: {
+        return VStack(spacing: 10) {
+            Image(systemName: empty.symbol)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(ProntoFeedLane.tint(for: lane))
+                .padding(12)
+                .background(RelayColors.lavenderMist, in: Circle())
+                .accessibilityHidden(true)
+
+            Text(empty.title)
+                .font(.system(.title3, design: .serif, weight: .semibold))
+                .foregroundStyle(RelayColors.inkPrimary)
+
+            Text(
+                selectedHostName.map { "\(empty.description) Filtered to \($0)." } ?? empty.description
+            )
+            .font(.subheadline)
+            .foregroundStyle(RelayColors.inkSecondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 300)
+
             if services.selectedHostId != nil {
                 Button("Show All Hosts") {
                     services.selectedHostId = nil
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(RelaySecondaryButtonStyle(compact: true))
+                .padding(.top, 4)
             }
         }
-        .padding(.vertical, 28)
+        .padding(.vertical, 32)
+        .padding(.horizontal, 20)
     }
 
     private var hostFilterMenu: some View {

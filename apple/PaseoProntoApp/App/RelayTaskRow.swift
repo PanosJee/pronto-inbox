@@ -2,49 +2,82 @@ import Foundation
 import ProntoModels
 import SwiftUI
 
-/// Identity belongs to the project, harness or subagent; the lane uses system status colors.
+/// Identity belongs to the project, harness or subagent; status uses unified Relay lane tokens.
 struct RelayTaskRow: View {
     let task: TaskSummary
-    @ScaledMetric(relativeTo: .subheadline) private var pipSize = 24
+    var isUnread = false
+    var showsLaneBadge = true
+
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .caption) private var pipSize: CGFloat = 16
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: task.title.isEmpty ? task.id : task.title)
-                .font(.headline)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { identities }.fixedSize()
-                VStack(alignment: .leading, spacing: 4) { identities }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .font(.subheadline)
-
-            HStack(spacing: 12) {
-                Label {
-                    Text(lane.title)
-                } icon: {
-                    Image(systemName: lane.glyph).foregroundStyle(lane.tint)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                if isUnread {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 7, height: 7)
+                        .alignmentGuide(.firstTextBaseline) { $0.height * 0.65 }
+                        .accessibilityLabel("Unread")
                 }
-                if task.failed || task.status == .failed {
-                    Label("Failed", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                }
+
+                Text(verbatim: task.title.isEmpty ? task.id : task.title)
+                    .font(.headline)
+                    .foregroundStyle(RelayColors.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+
+            if hasAnyIdentity {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { identities }.fixedSize()
+                    VStack(alignment: .leading, spacing: 4) { identities }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(RelayColors.inkSecondary)
+            }
+
+            if showsLaneBadge {
+                HStack(spacing: 10) {
+                    HStack(spacing: 5) {
+                        Image(systemName: lane.symbol)
+                            .foregroundStyle(lane.tint)
+                            .accessibilityHidden(true)
+                        Text(laneTitle)
+                    }
+
+                    if task.failed || task.status == .failed {
+                        HStack(spacing: 4) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .accessibilityHidden(true)
+                            Text("Failed")
+                        }
+                        .foregroundStyle(RelayColors.danger)
+                    }
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(RelayColors.inkSecondary)
+            }
         }
-        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+    }
+
+    private var hasAnyIdentity: Bool {
+        Self.nonblank(task.projectName) != nil
+            || Self.nonblank(task.provider) != nil
+            || task.isSubagentReadOnly
+            || task.parentId != nil
     }
 
     @ViewBuilder private var identities: some View {
         if let name = Self.nonblank(task.projectName) {
-            let tint = RelayIdentity.projectColor(task.projectColor, name: name)
+            let tint = RelayIdentity.projectColor(task.projectColor, name: name, colorScheme: colorScheme)
             HStack(spacing: 5) {
                 Image(systemName: "folder.fill")
                     .foregroundStyle(tint)
-                    .overlay { Image(systemName: "folder").foregroundStyle(.secondary) }
                 Text(verbatim: name)
+                    .foregroundStyle(RelayColors.inkPrimary)
             }
             .accessibilityLabel(Text("Project: \(name)"))
         }
@@ -52,7 +85,8 @@ struct RelayTaskRow: View {
             let provider = RelayIdentity.provider(name)
             HStack(spacing: 5) {
                 if let glyph = provider.glyph {
-                    Image(systemName: glyph).foregroundStyle(provider.tint)
+                    Image(systemName: glyph)
+                        .foregroundStyle(provider.tint)
                 } else {
                     Text(verbatim: String(name.prefix(2)).uppercased())
                         .font(.caption.monospaced().weight(.bold))
@@ -66,7 +100,8 @@ struct RelayTaskRow: View {
             HStack(spacing: 4) {
                 Image("Pip")
                     .renderingMode(.template)
-                    .resizable().scaledToFit()
+                    .resizable()
+                    .scaledToFit()
                     .frame(width: pipSize, height: pipSize)
                     .foregroundStyle(RelayIdentity.tint(for: "\(task.hostId)/\(task.id)"))
                     .accessibilityHidden(true)
@@ -80,13 +115,23 @@ struct RelayTaskRow: View {
         return value
     }
 
-    private var lane: (title: LocalizedStringKey, glyph: String, tint: Color) {
+    private var lane: RelayLaneKind {
         switch task.lane {
-        case .waiting: ("Waiting", "hourglass", .orange)
-        case .running: ("Running", "play.circle", .blue)
-        case .review: ("Review", "eye", .green)
-        case .done: ("Done", "checkmark.circle", .secondary)
-        case .archived: ("Archived", "archivebox", .secondary)
+        case .waiting: .waiting
+        case .running: .running
+        case .review: .review
+        case .done: .done
+        case .archived: .archived
+        }
+    }
+
+    private var laneTitle: LocalizedStringKey {
+        switch task.lane {
+        case .waiting: "Waiting"
+        case .running: "Running"
+        case .review: "Review"
+        case .done: "Done"
+        case .archived: "Archived"
         }
     }
 }

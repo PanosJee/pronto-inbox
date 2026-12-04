@@ -30,7 +30,7 @@ private struct PendingApprovalsView: View {
                 if entry.availability == .ready, entry.approvalCount > 0 {
                     Text("^[\(entry.approvalCount) request](inflect: true)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                         .privacySensitive()
                 }
             }
@@ -43,6 +43,7 @@ private struct PendingApprovalsView: View {
                 if entry.approvals.isEmpty {
                     Text("No saved requests")
                         .font(.system(.title3, design: .serif, weight: .semibold))
+                        .foregroundStyle(RelayColors.inkPrimary)
                         .privacySensitive()
                 } else {
                     VStack(spacing: 4) {
@@ -55,6 +56,7 @@ private struct PendingApprovalsView: View {
                 }
                 Spacer(minLength: 0)
                 Divider()
+                    .overlay(RelayColors.hairline)
                 HStack(spacing: 4) {
                     if entry.connection != nil || entry.isPreview {
                         Label(entry.statusTitle, systemImage: entry.statusSymbol)
@@ -63,7 +65,7 @@ private struct PendingApprovalsView: View {
                     entry.timestamp
                 }
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
             }
         }
         .lineLimit(1)
@@ -92,15 +94,23 @@ private struct ApprovalRow: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 if isPreview {
-                    Text(request.title).font(.subheadline.weight(.semibold))
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    Text(request.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(RelayColors.inkPrimary)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(RelayColors.inkSecondary)
                 } else {
                     Link(destination: request.taskURL) {
-                        Text(request.title).font(.subheadline.weight(.semibold))
+                        Text(request.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(RelayColors.inkPrimary)
                     }
                     .accessibilityHint("Opens the task in Pronto")
                     Link(destination: request.permissionURL) {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(RelayColors.inkSecondary)
                     }
                     .accessibilityHint("Opens the permission request in Pronto")
                 }
@@ -108,11 +118,25 @@ private struct ApprovalRow: View {
             Spacer(minLength: 0)
             if !request.offline, !request.readOnly {
                 if request.kind != .question {
-                    decision("Approve", icon: "checkmark", intent: ApprovePermissionIntent(
-                        hostId: request.id.host, taskId: request.id.task, permissionId: request.id.permission))
+                    decision(
+                        "Approve",
+                        icon: "checkmark",
+                        prominent: true,
+                        tint: Color.accentColor,
+                        intent: ApprovePermissionIntent(
+                            hostId: request.id.host, taskId: request.id.task, permissionId: request.id.permission
+                        )
+                    )
                 }
-                decision("Deny", icon: "xmark", intent: DenyPermissionIntent(
-                    hostId: request.id.host, taskId: request.id.task, permissionId: request.id.permission))
+                decision(
+                    "Deny",
+                    icon: "xmark",
+                    prominent: false,
+                    tint: RelayColors.danger,
+                    intent: DenyPermissionIntent(
+                        hostId: request.id.host, taskId: request.id.task, permissionId: request.id.permission
+                    )
+                )
             } else if !isPreview {
                 Link(destination: request.permissionURL) {
                     Image(systemName: "arrow.up.right").frame(minWidth: 44, minHeight: 44)
@@ -123,13 +147,31 @@ private struct ApprovalRow: View {
         .frame(minHeight: 56)
     }
 
-    private func decision(_ title: LocalizedStringKey, icon: String, intent: some AppIntent) -> some View {
+    @ViewBuilder
+    private func decision(
+        _ title: LocalizedStringKey,
+        icon: String,
+        prominent: Bool,
+        tint: Color,
+        intent: some AppIntent
+    ) -> some View {
         Group {
             if isPreview {
                 Image(systemName: icon)
+                    .foregroundStyle(prominent ? Color.white : tint)
                     .frame(width: 44, height: 44)
-                    .background(.quaternary, in: .circle)
+                    .background(prominent ? tint : tint.opacity(0.14), in: .circle)
                     .accessibilityLabel(Text(title))
+            } else if prominent {
+                Button(intent: intent) {
+                    Image(systemName: icon)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonBorderShape(.circle)
+                .buttonStyle(.borderedProminent)
+                .tint(tint)
+                .accessibilityLabel(Text(title))
+                .accessibilityHint(Text(request.title))
             } else {
                 Button(intent: intent) {
                     Image(systemName: icon)
@@ -137,6 +179,7 @@ private struct ApprovalRow: View {
                 }
                 .buttonBorderShape(.circle)
                 .buttonStyle(.bordered)
+                .tint(tint)
                 .accessibilityLabel(Text(title))
                 .accessibilityHint(Text(request.title))
             }
@@ -144,19 +187,3 @@ private struct ApprovalRow: View {
         .font(.subheadline.weight(.semibold))
     }
 }
-
-#if DEBUG
-#Preview("Pending approvals", as: .systemMedium) {
-    PendingApprovalsWidget()
-} timeline: {
-    ProntoFleetStatusEntry.preview(approvals: true)
-    ProntoFleetStatusEntry.preview(approvals: true, offline: true)
-}
-
-#Preview("Approval queue", as: .systemLarge) {
-    PendingApprovalsWidget()
-} timeline: {
-    ProntoFleetStatusEntry.preview(approvals: true)
-    ProntoFleetStatusEntry.unavailable(.sharedStorageUnavailable)
-}
-#endif

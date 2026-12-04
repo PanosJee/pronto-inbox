@@ -7,6 +7,7 @@ import SwiftUI
 /// Pass a host ID for a host-scoped snapshot age and retry, or omit it for the fleet.
 public struct ProntoOfflineBanner: View {
     @Environment(ProntoAppServices.self) private var services
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var networkSignals = ProntoNetworkSignalMonitor()
 
     private let scopeHostId: String?
@@ -21,39 +22,53 @@ public struct ProntoOfflineBanner: View {
         Group {
             if let notice {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(notice.title, systemImage: notice.icon)
-                        .font(.subheadline.weight(.semibold))
+                    Label {
+                        Text(notice.title)
+                            .foregroundStyle(RelayColors.inkPrimary)
+                    } icon: {
+                        Image(systemName: notice.icon)
+                            .foregroundStyle(RelayColors.waiting)
+                    }
+                    .font(.subheadline.weight(.semibold))
+
                     if let date = notice.syncedAt {
                         TimelineView(.periodic(from: .now, by: 30)) { context in
                             let age = HostReachabilityPresentation.compactRelative(from: date, to: context.date)
                             Text(notice.multiple ? "Oldest offline snapshot · last synced \(age)" : "Offline snapshot · last synced \(age)")
                         }
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                     }
+
                     if let guidance = notice.guidance {
                         Text(guidance)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(RelayColors.inkSecondary)
                     }
+
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { actions(notice) }
                         VStack(alignment: .leading, spacing: 8) { actions(notice) }
                     }
-                    .buttonStyle(.bordered)
+
                     if notice.suggestsTailscale, networkSignals.tailscaleOpenFailed {
                         Text("Couldn’t open Tailscale. Open it manually, then retry.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(RelayColors.inkSecondary)
                     }
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                .relayCardSurface(cornerRadius: 12, padding: 12)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(RelayColors.waiting.opacity(0.38), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("pronto.offlineBanner")
             }
         }
+        .animation(RelayMotion.spring(RelayMotion.banner, reduceMotion: reduceMotion), value: notice?.title)
         .task { networkSignals.start() }
         .onDisappear { networkSignals.stop() }
     }
@@ -64,14 +79,19 @@ public struct ProntoOfflineBanner: View {
             Button("Retry", systemImage: "arrow.clockwise") {
                 Task { await services.refreshFleet(hostId: scopeHostId) }
             }
+            .buttonStyle(RelaySecondaryButtonStyle(compact: true))
             .disabled(services.isRefreshing)
         }
         if notice.suggestsTailscale, networkSignals.canOpenTailscaleApp {
             Button("Open Tailscale", systemImage: "arrow.up.forward.app") {
                 Task { await networkSignals.openTailscaleApp() }
             }
+            .buttonStyle(RelaySecondaryButtonStyle(compact: true))
         }
-        if let onInspectHosts { Button("Hosts", action: onInspectHosts) }
+        if let onInspectHosts {
+            Button("Hosts", action: onInspectHosts)
+                .buttonStyle(RelayQuietButtonStyle(compact: true))
+        }
     }
 
     private var notice: Notice? {

@@ -10,42 +10,31 @@ import AppKit
 struct ProntoDetailPalette {
     let canvas: Color
     let surface: Color
+    let surfaceSunken: Color
+    let hairline: Color
+    let inkPrimary: Color
+    let inkSecondary: Color
     let destructive: Color
     let added: Color
     let waiting: Color
 
     init(_ scheme: ColorScheme) {
-        let dark = scheme == .dark
-        canvas = Self.color(dark ? 0x191829 : 0xF7F4EC)
-        surface = Self.color(dark ? 0x232138 : 0xFFFDF9)
-        destructive = Self.color(dark ? 0xFF907D : 0xAF3728)
-        added = Self.color(dark ? 0x82D7B3 : 0x246C52)
-        waiting = Self.color(dark ? 0xFFBD86 : 0x8B4F21)
-    }
-
-    private static func color(_ rgb: UInt32) -> Color {
-        Color(.sRGB, red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255,
-              blue: Double(rgb & 255) / 255)
+        _ = scheme
+        canvas = RelayColors.canvas
+        surface = RelayColors.surface
+        surfaceSunken = RelayColors.surfaceSunken
+        hairline = RelayColors.hairline
+        inkPrimary = RelayColors.inkPrimary
+        inkSecondary = RelayColors.inkSecondary
+        destructive = RelayColors.danger
+        added = RelayColors.review
+        waiting = RelayColors.waiting
     }
 }
 
 extension View {
-    func prontoDetailSurface() -> some View { modifier(ProntoDetailSurface()) }
-}
-
-private struct ProntoDetailSurface: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-
-    func body(content: Content) -> some View {
-        content
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(ProntoDetailPalette(colorScheme).surface, in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.09))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+    func prontoDetailSurface() -> some View {
+        relayCardSurface(cornerRadius: 14, padding: 14)
     }
 }
 
@@ -56,6 +45,7 @@ struct ProntoDetailHeading: View {
     var body: some View {
         Label(title, systemImage: icon)
             .font(.subheadline.weight(.semibold))
+            .foregroundStyle(RelayColors.inkPrimary)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -63,17 +53,27 @@ struct ProntoDetailHeading: View {
 struct ProntoDetailCopyButton: View {
     let title: LocalizedStringKey
     let value: String
+    @State private var copied = false
 
     var body: some View {
-        Button { prontoCopyDetailText(value) } label: {
-            Label(title, systemImage: "document.on.document")
+        Button {
+            prontoCopyDetailText(value)
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.4))
+                copied = false
+            }
+        } label: {
+            Label(copied ? "Copied" : title, systemImage: copied ? "checkmark" : "document.on.document")
                 .labelStyle(.iconOnly)
-                .font(.subheadline)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(copied ? RelayColors.review : RelayColors.inkSecondary)
+                .contentTransition(.symbolEffect(.replace.downUp))
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        .sensoryFeedback(.success, trigger: copied)
         .help(title)
     }
 }
@@ -97,24 +97,31 @@ struct ProntoDetailStatus: View {
     let task: TaskSummary
 
     var body: some View {
-        let palette = ProntoDetailPalette(colorScheme)
         let appearance: (title: LocalizedStringKey, icon: String, tint: Color) = if task.status == .archived || task.lane == .archived {
-            ("Archived", "archivebox", .secondary)
+            ("Archived", RelayLaneKind.archived.symbol, RelayLaneKind.archived.tint)
         } else if task.failed || task.status == .failed {
-            ("Failed", "exclamationmark.circle.fill", palette.destructive)
+            ("Failed", "exclamationmark.triangle.fill", RelayColors.danger)
         } else {
             switch task.status {
-            case .idle: ("Idle", "circle", .secondary)
-            case .running: ("Running", "play.circle.fill", .accentColor)
-            case .waitingPermission: ("Waiting", "pause.circle.fill", palette.waiting)
-            case .completed: ("Completed", "checkmark.circle.fill", palette.added)
-            case .canceled: ("Canceled", "stop.circle", .secondary)
-            case .failed, .archived: ("", "circle", .secondary)
+            case .idle: ("Idle", "circle", RelayColors.inkSecondary)
+            case .running: ("Running", RelayLaneKind.running.symbol, RelayLaneKind.running.tint)
+            case .waitingPermission: ("Waiting", RelayLaneKind.waiting.symbol, RelayLaneKind.waiting.tint)
+            case .completed: ("Completed", RelayLaneKind.review.symbol, RelayLaneKind.review.tint)
+            case .canceled: ("Canceled", "stop.circle", RelayColors.inkSecondary)
+            case .failed, .archived: ("", "circle", RelayColors.inkSecondary)
             }
         }
-        Label(appearance.title, systemImage: appearance.icon)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(appearance.tint)
+        HStack(spacing: 5) {
+            Image(systemName: appearance.icon)
+                .font(.caption.weight(.semibold))
+                .accessibilityHidden(true)
+            Text(appearance.title)
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(appearance.tint)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(appearance.tint.opacity(colorScheme == .dark ? 0.18 : 0.12), in: Capsule())
     }
 }
 
@@ -135,8 +142,8 @@ struct ProntoDetailModelLine: View {
                 Text(verbatim: parts.joined(separator: " · "))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(RelayColors.inkSecondary)
         }
     }
 }

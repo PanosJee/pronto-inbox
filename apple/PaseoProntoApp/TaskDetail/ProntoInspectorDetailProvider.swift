@@ -23,7 +23,9 @@ struct ProntoInspectorDetailProvider: ProntoTaskDetailProvider {
             ProntoTaskInspector(state: state, context: context, controller: controller)
                 .id(state.key)
         } else {
-            ProgressView("Opening Task…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView("Opening Task…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RelayColors.canvas.ignoresSafeArea())
         }
     }
 }
@@ -31,6 +33,10 @@ struct ProntoInspectorDetailProvider: ProntoTaskDetailProvider {
 private struct ProntoTaskInspector: View {
     @Environment(ProntoAppServices.self) private var services
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var sectionNamespace
+    @State private var detailWidth: CGFloat = 0
+
     let state: ProntoTaskDetailState
     let context: ProntoTaskSelectionContext
     let controller: ProntoTaskActionController
@@ -39,6 +45,11 @@ private struct ProntoTaskInspector: View {
     private var task: TaskSummary? { state.summary(in: context) }
     private var permission: PendingPermission? { state.permission(in: context) }
     private var palette: ProntoDetailPalette { ProntoDetailPalette(colorScheme) }
+    private var usesExecutiveTwoColumn: Bool { isFull && detailWidth >= 600 && state.detail != nil }
+
+    private var navigationTitleText: String {
+        prontoDetailNonblank(task?.projectName) ?? "Task"
+    }
 
     var body: some View {
         Group {
@@ -46,10 +57,16 @@ private struct ProntoTaskInspector: View {
             case .full:
                 readingPane
                     .safeAreaInset(edge: .bottom, spacing: 0) { dock }
-                    .navigationTitle("Task")
+                    .navigationTitle(navigationTitleText)
+                    .navigationSubtitle(context.hostName)
                     #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
                     #endif
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            taskMenu
+                        }
+                    }
             case .foldedPrimary:
                 readingPane
             case .foldedSecondary:
@@ -57,28 +74,88 @@ private struct ProntoTaskInspector: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) { dock }
             }
         }
-        .background { palette.canvas.ignoresSafeArea() }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { _, nextWidth in
+            if abs(detailWidth - nextWidth) > 8 {
+                detailWidth = nextWidth
+            }
+        }
+        .background { RelayColors.canvas.ignoresSafeArea() }
     }
 
     private var readingPane: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                sessionHeader
-                if let reason = state.staleReason(in: context) {
-                    syncNotice(reason)
+                if usesExecutiveTwoColumn, let detail = state.detail {
+                    executiveTwoColumnBody(detail)
+                } else {
+                    singleColumnBody
                 }
-                attention
-                if isFull, state.detail != nil { sectionPicker }
-                detailContent
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 20)
-            .frame(maxWidth: 700)
+            .frame(maxWidth: usesExecutiveTwoColumn ? 980 : 700)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("pronto.detail.inspector")
+    }
+
+    @ViewBuilder
+    private var singleColumnBody: some View {
+        sessionHeader
+        ProntoTaskHeroStatsCard(
+            task: task,
+            detail: state.detail,
+            staleReason: state.staleReason(in: context),
+            syncedAt: state.syncedAt
+        )
+        if let reason = state.staleReason(in: context) {
+            syncNotice(reason)
+        }
+        attention
+        if isFull, state.detail != nil { sectionPicker }
+        detailContent
+    }
+
+    @ViewBuilder
+    private func executiveTwoColumnBody(_ detail: TaskDetail) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
+                sessionHeader
+                ProntoTaskHeroStatsCard(
+                    task: task,
+                    detail: detail,
+                    staleReason: state.staleReason(in: context),
+                    syncedAt: state.syncedAt
+                )
+                ProntoTaskPropertiesCard(context: context, detail: detail, isInteractive: true)
+                ProntoTaskSubtasksCard(context: context, detail: detail, isInteractive: true)
+            }
+            .frame(minWidth: 260, idealWidth: 300, maxWidth: 340, alignment: .topLeading)
+
+            VStack(alignment: .leading, spacing: 14) {
+                if let reason = state.staleReason(in: context) {
+                    syncNotice(reason)
+                }
+                attention
+                sectionPicker
+                switch state.visibleSection {
+                case .messages:
+                    ProntoTaskConversation(state: state, detail: detail, isInteractive: true)
+                    ProntoTaskUsageCard(usage: detail.usage, fallbackRatio: detail.summary.contextUsageRatio)
+                    ProntoTaskActivityCard(activity: detail.activity)
+                case .files:
+                    ProntoTaskFiles(detail: detail, hostName: context.hostName, isInteractive: true)
+                case .info:
+                    ProntoTaskUsageCard(usage: detail.usage, fallbackRatio: detail.summary.contextUsageRatio)
+                    ProntoTaskActivityCard(activity: detail.activity)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
     }
 
     private var controlsPane: some View {
@@ -112,7 +189,7 @@ private struct ProntoTaskInspector: View {
     }
 
     private var sessionHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if let task {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) { sessionStatus(task) }.fixedSize(horizontal: true, vertical: false)
@@ -121,13 +198,17 @@ private struct ProntoTaskInspector: View {
             }
             Text(verbatim: prontoDetailNonblank(task?.title) ?? context.taskKey.taskId)
                 .font(.title2.weight(.semibold))
+                .foregroundStyle(RelayColors.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("pronto.detail.title")
+
             if let task {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { sessionModel(task) }.fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading, spacing: 4) { sessionModel(task) }
+                HStack(spacing: 8) {
+                    ProntoDetailModelLine(task: task)
+                    if let branch = prontoDetailNonblank(state.detail?.properties.branch ?? task.workspaceName) {
+                        RelayTagChip(title: branch, symbol: "arrow.triangle.branch", tint: .accentColor, monospaced: true)
+                    }
                 }
             }
         }
@@ -142,7 +223,7 @@ private struct ProntoTaskInspector: View {
             if active, frozenAt == nil, state.staleReason(in: context) == nil {
                 Text(timerInterval: min(start, .now)...Date.distantFuture, countsDown: false, showsHours: true)
                     .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
                     .accessibilityLabel("Elapsed turn time")
             } else if let end = active ? frozenAt : task.turnEndedAt, end >= start {
                 turnDuration(.seconds(end.timeIntervalSince(start)))
@@ -158,39 +239,40 @@ private struct ProntoTaskInspector: View {
     private func turnDuration(_ duration: Duration) -> some View {
         Text(duration.formatted(.units(allowed: [.hours, .minutes, .seconds], maximumUnitCount: 2)))
             .font(.footnote.monospacedDigit())
-            .foregroundStyle(.secondary)
-    }
-
-    @ViewBuilder private func sessionModel(_ task: TaskSummary) -> some View {
-        ProntoDetailModelLine(task: task)
-        if let ratio = state.detail?.usage.contextRatio ?? task.contextUsageRatio {
-            Label("\(ratio.formatted(.percent.precision(.fractionLength(0)))) context", systemImage: "circle.dotted")
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(.secondary)
-        }
+            .foregroundStyle(RelayColors.inkSecondary)
     }
 
     @ViewBuilder private var attention: some View {
         if let permission {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 ProntoTaskPermissionPreview(permission: permission, isSelectable: isFull)
                 if isFull {
                     ProntoTaskPermissionControls(state: state, context: context, permission: permission, controller: controller)
                 }
             }
             .prontoDetailSurface()
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(RelayColors.waiting.opacity(0.35), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         } else if let task, task.failed || task.status == .failed {
             VStack(alignment: .leading, spacing: 8) {
-                ProntoDetailHeading(title: "Turn Failed", icon: "exclamationmark.triangle")
+                ProntoDetailHeading(title: "Turn Failed", icon: "exclamationmark.triangle.fill")
                     .foregroundStyle(palette.destructive)
                 if let error = prontoDetailNonblank(task.lastError) {
                     ProntoDetailMarkdown(source: error, isSelectable: isFull)
                 }
             }
             .prontoDetailSurface()
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(RelayColors.danger.opacity(0.35), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         } else if let task, task.status == .running || task.lane == .running {
             VStack(alignment: .leading, spacing: 7) {
-                ProntoDetailHeading(title: "Turn in Progress", icon: "bolt.horizontal.circle")
+                ProntoDetailHeading(title: "Turn in Progress", icon: RelayLaneKind.running.symbol)
                     .foregroundStyle(Color.accentColor)
                 if let plan = task.planSummary ?? state.detail?.summary.planSummary, plan.total > 0 {
                     ProgressView(value: Double(plan.completed), total: Double(plan.total)) {
@@ -199,6 +281,7 @@ private struct ProntoTaskInspector: View {
                         Text("\(plan.completed) of \(plan.total) steps")
                     }
                     .font(.footnote)
+                    .tint(.accentColor)
                 }
             }
             .prontoDetailSurface()
@@ -206,9 +289,10 @@ private struct ProntoTaskInspector: View {
     }
 
     private func syncNotice(_ reason: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .center) {
                 ProntoDetailHeading(title: state.detail == nil ? "Task Not Synced" : "Offline Snapshot", icon: "wifi.slash")
+                    .foregroundStyle(RelayColors.waiting)
                 Spacer(minLength: 0)
                 if isFull, context.host != nil { retryButton }
             }
@@ -222,56 +306,64 @@ private struct ProntoTaskInspector: View {
             if let error = state.loadError { Text(verbatim: error) }
         }
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(RelayColors.inkSecondary)
         .prontoDetailSurface()
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(RelayColors.waiting.opacity(0.38), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         .accessibilityIdentifier("pronto.detail.staleNotice")
     }
 
     private var retryButton: some View {
         Button { state.retry(services: services) } label: {
             Label("Retry", systemImage: "arrow.clockwise")
-                .font(.footnote.weight(.medium))
-                .frame(minWidth: 44, minHeight: 44)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
+        .buttonStyle(RelaySecondaryButtonStyle(compact: true))
         .disabled(state.isRetrying || state.isLoading)
         .accessibilityIdentifier("pronto.detail.retry")
     }
 
     private var sectionPicker: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) { sectionButtons }.fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: 4) { sectionButtons }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Divider() }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Task Inspector Sections")
-    }
-
-    @ViewBuilder private var sectionButtons: some View {
-        ForEach(ProntoTaskDetailState.Section.allCases, id: \.self) { section in
-            if section != .files || state.hasFiles {
-                let selected = state.visibleSection == section
-                Button {
-                    state.section = section
-                } label: {
-                    Text(LocalizedStringKey(section.rawValue))
-                        .font(.subheadline.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Color.accentColor : .secondary)
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(.rect)
-                        .overlay(alignment: .bottom) {
-                            if selected { Rectangle().fill(Color.accentColor).frame(height: 2) }
+        HStack(spacing: 4) {
+            ForEach(ProntoTaskDetailState.Section.allCases, id: \.self) { section in
+                if section != .files || state.hasFiles {
+                    let selected = state.visibleSection == section
+                    Button {
+                        withAnimation(RelayMotion.spring(RelayMotion.laneSwitch, reduceMotion: reduceMotion)) {
+                            state.section = section
                         }
+                    } label: {
+                        Text(LocalizedStringKey(section.rawValue))
+                            .font(.subheadline.weight(selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? RelayColors.inkPrimary : RelayColors.inkSecondary)
+                            .frame(maxWidth: .infinity, minHeight: 38)
+                            .background {
+                                if selected {
+                                    Capsule()
+                                        .fill(RelayColors.surface)
+                                        .overlay {
+                                            Capsule()
+                                                .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                        }
+                                        .matchedGeometryEffect(id: "detailSectionPill", in: sectionNamespace)
+                                }
+                            }
+                            .contentShape(Capsule())
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("pronto.detail.section.\(section.rawValue.lowercased())")
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("pronto.detail.section.\(section.rawValue.lowercased())")
             }
         }
+        .padding(4)
+        .background(RelayColors.surfaceSunken, in: Capsule())
+        .sensoryFeedback(.selection, trigger: state.visibleSection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Task Inspector Sections")
     }
 
     @ViewBuilder private var detailContent: some View {
@@ -282,41 +374,66 @@ private struct ProntoTaskInspector: View {
             case .files: ProntoTaskFiles(detail: detail, hostName: context.hostName, isInteractive: isFull)
             }
         } else if state.isLoading && state.staleReason(in: context) == nil {
-            ProgressView("Loading Task Details…").frame(maxWidth: .infinity)
+            ProgressView("Loading Task Details…")
+                .foregroundStyle(RelayColors.inkSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
         } else if !state.isLoading {
             Text("No full task snapshot is saved on this device yet.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
         }
     }
 
     @ViewBuilder private var dock: some View {
         if task != nil {
-            VStack(spacing: 0) {
+            VStack(spacing: 6) {
                 if let feedback = controller.feedbackMessage(for: state.key, services: services) {
                     Label(feedback.message, systemImage: feedback.isError ? "exclamationmark.circle" : "info.circle")
-                        .font(.footnote)
-                        .foregroundStyle(feedback.isError ? palette.destructive : .secondary)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 6)
-                        .frame(maxWidth: 700, alignment: .leading)
-                        .frame(maxWidth: .infinity)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(feedback.isError ? palette.destructive : RelayColors.inkSecondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: 720, alignment: .leading)
+                        .background(RelayColors.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                .allowsHitTesting(false)
+                        }
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                         .accessibilityIdentifier("pronto.detail.actionFeedback")
                 }
                 if let pending = controller.pendingAction(for: state.key), pending != .replying {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text(pending.label).font(.footnote).foregroundStyle(.secondary)
+                        Text(pending.label)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(RelayColors.inkSecondary)
                     }
-                    .padding(8)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(RelayColors.surface, in: Capsule())
                 }
-                HStack(spacing: 0) {
-                    ProntoTaskComposer(state: state, context: context, controller: controller)
-                    if isFull { taskMenu.padding(.trailing, 10) }
-                }
+                ProntoTaskComposer(state: state, context: context, controller: controller)
             }
-            .background(palette.surface)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
+            .padding(.top, 10)
+            .background {
+                LinearGradient(
+                    colors: [
+                        RelayColors.canvas.opacity(0),
+                        RelayColors.canvas.opacity(0.92),
+                        RelayColors.canvas
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+            }
+            .animation(RelayMotion.spring(RelayMotion.banner, reduceMotion: reduceMotion), value: controller.feedbackMessage(for: state.key, services: services)?.message)
         }
     }
 
@@ -343,50 +460,44 @@ private struct ProntoTaskInspector: View {
                     .disabled(state.mutationBlock(in: context, allowsArchived: archived) != nil || controller.isPending(for: state.key))
                 }
             }
-            if !isFull, let detail = state.detail {
+            if let detail = state.detail {
                 Section("Copy") {
                     if let prompt = prontoDetailNonblank(detail.firstPrompt) {
-                        Button("First Prompt") { prontoCopyDetailText(prompt) }
+                        Button("First Prompt", systemImage: "text.alignleft") { prontoCopyDetailText(prompt) }
                     }
                     if let reply = prontoDetailNonblank(detail.lastReply) {
-                        Button("Latest Reply") { prontoCopyDetailText(reply) }
+                        Button("Latest Reply", systemImage: "bubble.left") { prontoCopyDetailText(reply) }
                     }
                     if let path = prontoDetailNonblank(detail.properties.directory) {
-                        Button("Host Path") { prontoCopyDetailText(path) }
+                        Button("Host Path", systemImage: "folder") { prontoCopyDetailText(path) }
                     }
                     if let url = detail.properties.linkedPrUrl {
-                        Button("Pull Request URL") { prontoCopyDetailText(url.absoluteString) }
+                        Button("Pull Request URL", systemImage: "link") { prontoCopyDetailText(url.absoluteString) }
                     }
                 }
-                Section("Inspect") {
-                    if let parent = detail.summary.parentId {
-                        Button("Parent Task") {
-                            context.onSelectTask(ProntoTaskKey(hostId: state.key.hostId, taskId: parent))
+                if !isFull {
+                    Section("Inspect") {
+                        if let parent = detail.summary.parentId {
+                            Button("Parent Task", systemImage: "arrow.up.left.circle") {
+                                context.onSelectTask(ProntoTaskKey(hostId: state.key.hostId, taskId: parent))
+                            }
                         }
-                    }
-                    ForEach(detail.subtasks) { task in
-                        Button(prontoDetailNonblank(task.title) ?? task.id) {
-                            context.onSelectTask(ProntoTaskKey(hostId: task.hostId, taskId: task.id))
+                        ForEach(detail.subtasks) { subtask in
+                            Button(prontoDetailNonblank(subtask.title) ?? subtask.id) {
+                                context.onSelectTask(ProntoTaskKey(hostId: subtask.hostId, taskId: subtask.id))
+                            }
                         }
-                    }
-                    if context.host != nil {
-                        Button("Host Details") { context.onInspectHost(state.key.hostId) }
+                        if context.host != nil {
+                            Button("Host Details", systemImage: "desktopcomputer") { context.onInspectHost(state.key.hostId) }
+                        }
                     }
                 }
             }
         } label: {
-            Label("Task Actions", systemImage: "ellipsis.circle")
+            Label("Task Actions", systemImage: "ellipsis")
                 .labelStyle(.iconOnly)
-                .font(.title3)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(.rect)
         }
-        .foregroundStyle(.secondary)
-        .menuStyle(.borderlessButton)
-        #if os(macOS)
-        .menuIndicator(.hidden)
-        #endif
-        .fixedSize()
+        .accessibilityIdentifier("pronto.detail.actionsMenu")
     }
 
     private func foldedDisclosures(_ detail: TaskDetail) -> some View {
@@ -394,12 +505,6 @@ private struct ProntoTaskInspector: View {
         return VStack(alignment: .leading, spacing: 0) {
             if !detail.workSummary.files.isEmpty {
                 detailDisclosure("Changed Files", icon: "doc.on.doc", isExpanded: $state.showsChangedFiles)
-            }
-            if prontoDetailNonblank(detail.firstPrompt) != nil {
-                detailDisclosure("First Prompt", icon: "text.alignleft", isExpanded: $state.showsFirstPrompt)
-            }
-            if !detail.timeline.isEmpty {
-                detailDisclosure("Timeline", icon: "clock", isExpanded: $state.showsTimeline)
             }
         }
     }

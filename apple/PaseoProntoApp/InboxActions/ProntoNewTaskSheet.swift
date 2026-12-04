@@ -85,6 +85,7 @@ struct ProntoNewTaskSheet: View {
                         modelPicker(query: modelQuery)
                     }
                 }
+                .listRowBackground(RelayColors.surface)
                 .disabled(isSubmitting)
 
                 Section("Instructions") {
@@ -93,24 +94,36 @@ struct ProntoNewTaskSheet: View {
                         .accessibilityIdentifier("pronto.inbox.taskInstructions")
                         .disabled(isSubmitting)
                 }
+                .listRowBackground(RelayColors.surface)
 
                 Section {
                     if let attempt, attempt.input == draftInput, let error = attempt.error {
                         Label(error, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(RelayColors.danger)
                             .accessibilityIdentifier("pronto.inbox.startTaskError")
                     }
                     Button(action: startTask) {
-                        HStack {
-                            if isSubmitting { ProgressView().controlSize(.small).accessibilityHidden(true) }
+                        HStack(spacing: 8) {
+                            if isSubmitting {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(.white)
+                                    .accessibilityHidden(true)
+                            }
                             Text(isSubmitting ? "Starting Task…" : "Start Task")
                         }
-                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .contentTransition(.opacity)
+                        .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(RelayPrimaryButtonStyle(compact: false, fullWidth: true))
                     .disabled(isSubmitting || submission == nil)
                     .accessibilityIdentifier("pronto.inbox.startTask")
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(RelayColors.canvas)
             .formStyle(.grouped)
         }
         .onChange(of: connected.map(\.hostId), initial: true) { _, ids in
@@ -151,7 +164,7 @@ struct ProntoNewTaskSheet: View {
 
         if connected.isEmpty {
             Label("No connected hosts. Reconnect a host to start a task.", systemImage: "wifi.slash")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
         }
     }
 
@@ -160,7 +173,7 @@ struct ProntoNewTaskSheet: View {
         switch workspaceCatalog?.result(for: query) {
         case .success(let workspaces):
             if workspaces.isEmpty {
-                Text("No workspaces on this host.").foregroundStyle(.secondary)
+                Text("No workspaces on this host.").foregroundStyle(RelayColors.inkSecondary)
             } else {
                 Picker("Workspace", selection: $workspaceId) {
                     Text("Choose a Workspace").tag(nil as String?)
@@ -188,7 +201,7 @@ struct ProntoNewTaskSheet: View {
             switch modelCatalog?.result(for: query) {
             case .success(let models):
                 if models.isEmpty {
-                    Text("No models for this workspace.").foregroundStyle(.secondary)
+                    Text("No models for this workspace.").foregroundStyle(RelayColors.inkSecondary)
                 } else {
                     Picker("Model", selection: $modelId) {
                         Text("Choose a Model").tag(nil as String?)
@@ -210,8 +223,10 @@ struct ProntoNewTaskSheet: View {
     private func catalogFailure(_ title: LocalizedStringKey, error: Error, retry: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(title, systemImage: "exclamationmark.triangle")
-            Text(error.localizedDescription).font(.footnote).foregroundStyle(.secondary)
-            Button("Retry", action: retry).buttonStyle(.bordered)
+                .foregroundStyle(RelayColors.waiting)
+            Text(error.localizedDescription).font(.footnote).foregroundStyle(RelayColors.inkSecondary)
+            Button("Retry", action: retry)
+                .buttonStyle(RelaySecondaryButtonStyle(compact: true))
         }
     }
 

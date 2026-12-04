@@ -37,6 +37,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .sidebar
     @State private var presentedSheet: ShellSheet?
+    @State private var pendingAddHostAfterSheet = false
     @State private var didAutoFocusInitialLane = false
     #if os(iOS)
     @State private var foldGeometry = DuoFoldGeometry.flat
@@ -117,14 +118,14 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
             .onKeyPress(.downArrow) {
                 stepSelection(delta: 1) ? .handled : .ignored
             }
-            .sheet(item: $presentedSheet) { sheet in
+            .sheet(item: $presentedSheet, onDismiss: handleSheetDismissed) { sheet in
                 switch sheet {
                 case .hosts:
                     NavigationStack {
                         ProntoHostsView(
                             onAddHost: {
+                                pendingAddHostAfterSheet = true
                                 presentedSheet = nil
-                                onAddHost()
                             }
                         )
                         .toolbar {
@@ -180,6 +181,13 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                     ensureRegularSelectionIfAvailable()
                 }
             }
+    }
+
+    private func handleSheetDismissed() {
+        if pendingAddHostAfterSheet {
+            pendingAddHostAfterSheet = false
+            onAddHost()
+        }
     }
 
     @ViewBuilder
@@ -245,7 +253,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                 ProntoLaneFeedView(
                     actionController: actionController,
                     showsLaneTabs: true,
-                    allowsHorizontalLaneSwipe: isCompactWidth,
+                    allowsHorizontalLaneSwipe: false,
                     showsSidebarFallbackChrome: true,
                     onSelectTask: { key in
                         selectTask(key)
@@ -274,7 +282,6 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     private func foldedArrangementShell(divisionAxis: DuoDivisionAxis) -> some View {
         switch divisionAxis {
         case .vertical:
-            // Book pose: feed on the leading side of the vertical fold, selected task detail on the trailing side.
             ArrangementView {
                 NavigationStack {
                     ProntoLaneFeedView(
@@ -298,7 +305,6 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
             .arrangementViewStyle(.split.axes(.horizontal))
 
         case .horizontal:
-            // Seated / standing pose: viewing surface above the horizontal crease, interactive touch controls below.
             if let selectedKey = services.selectedTaskKey {
                 let primaryContext = makeSelectionContext(for: selectedKey, presentation: .foldedPrimary)
                 let secondaryContext = makeSelectionContext(for: selectedKey, presentation: .foldedSecondary)
@@ -356,38 +362,36 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                 ProntoOfflineBanner(scopeHostId: services.selectedHostId)
 
                 HStack(spacing: 12) {
-                    foldedMetric(label: "Waiting", count: counts.waiting, tint: counts.waiting > 0 ? .orange : .secondary)
-                    foldedMetric(label: "Running", count: counts.running, tint: counts.running > 0 ? .blue : .secondary)
-                    foldedMetric(label: "Review", count: counts.review, tint: counts.review > 0 ? .green : .secondary)
-                    foldedMetric(label: "Done", count: counts.done, tint: .secondary)
+                    foldedMetric(label: "Waiting", count: counts.waiting, tint: counts.waiting > 0 ? RelayColors.waiting : RelayColors.inkSecondary)
+                    foldedMetric(label: "Running", count: counts.running, tint: counts.running > 0 ? .accentColor : RelayColors.inkSecondary)
+                    foldedMetric(label: "Review", count: counts.review, tint: counts.review > 0 ? RelayColors.review : RelayColors.inkSecondary)
+                    foldedMetric(label: "Done", count: counts.done, tint: RelayColors.inkSecondary)
                 }
-                .padding(12)
-                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
+                .relayCardSurface(cornerRadius: 14, padding: 14)
 
                 if let topItem {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("Top in \(ProntoFeedLane.title(for: activeLane))")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        RelayTaskRow(task: topItem.task)
+                            .font(.caption.monospaced().weight(.semibold))
+                            .foregroundStyle(RelayColors.inkSecondary)
+                        RelayTaskRow(task: topItem.task, isUnread: topItem.task.unread, showsLaneBadge: false)
                         if let permission = topItem.pendingPermission {
                             Label(permission.summary, systemImage: "hand.raised")
                                 .font(.footnote)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(RelayColors.waiting)
                                 .lineLimit(2)
                         }
                     }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 12))
+                    .relayCardSurface(cornerRadius: 14, padding: 14)
                 } else {
                     Text("Select a task below to inspect details above the fold and act on it in the lower pane.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                 }
             }
             .padding(16)
         }
+        .background(RelayColors.canvas.ignoresSafeArea())
         .navigationTitle("Fleet Status")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -397,9 +401,10 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
             Text("\(count)")
                 .font(.title3.weight(.semibold).monospacedDigit())
                 .foregroundStyle(tint)
+                .contentTransition(.numericText())
             Text(label)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -414,11 +419,28 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                 actionController: actionController
             )
         } else {
-            ContentUnavailableView {
-                Label("Select a Task", systemImage: "sidebar.right")
-            } description: {
-                Text("Choose a task from the triage feed to inspect its prompt, reply, work summary, and pending approvals.")
+            VStack(spacing: 12) {
+                Image("RelayMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 34, height: 34)
+                    .foregroundStyle(Color.accentColor.opacity(0.85))
+                    .accessibilityHidden(true)
+
+                Text("Select a Task")
+                    .font(.system(.title3, design: .serif, weight: .semibold))
+                    .foregroundStyle(RelayColors.inkPrimary)
+
+                Text("Choose a task from your inbox to inspect its prompt, latest reply, files, and steer the agent.")
+                    .font(.subheadline)
+                    .foregroundStyle(RelayColors.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
             }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RelayColors.canvas.ignoresSafeArea())
+            .accessibilityElement(children: .combine)
             .accessibilityIdentifier("pronto.detail.emptyState")
         }
     }

@@ -12,9 +12,15 @@ struct ProntoLiveActivity: Widget {
             let activity = presentation(for: context)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("Pronto", systemImage: "terminal.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        RelayActivityMark()
+                        Text(verbatim: activity.state.hostName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .privacySensitive()
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     ProntoIslandStatus(activity: activity)

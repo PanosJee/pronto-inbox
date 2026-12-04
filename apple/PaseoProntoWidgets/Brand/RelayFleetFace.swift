@@ -11,6 +11,7 @@ struct RelayFleetFace: View {
     let savedAt: Date?
 
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
     @ScaledMetric(relativeTo: .largeTitle) private var figureSize: CGFloat = 56
 
     init(hostCount: Int, waiting: Int, running: Int, review: Int, savedAt: Date?) {
@@ -32,13 +33,16 @@ struct RelayFleetFace: View {
             }
         }
 
-        var symbol: String {
+        var relayKind: RelayLaneKind {
             switch self {
-            case .waiting: "hourglass"
-            case .review: "text.magnifyingglass"
-            case .running: "waveform.path.ecg"
+            case .waiting: .waiting
+            case .review: .review
+            case .running: .running
             }
         }
+
+        var symbol: String { relayKind.symbol }
+        var tint: Color { relayKind.tint }
     }
 
     // Prioritize work that needs someone over work already in progress.
@@ -151,7 +155,7 @@ struct RelayFleetFace: View {
                 if wide, hostCount > 0 {
                     Text("^[\(hostCount) host](inflect: true)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(RelayColors.inkSecondary)
                 }
             }
             Spacer(minLength: 0)
@@ -169,9 +173,10 @@ struct RelayFleetFace: View {
             }
             Spacer(minLength: 0)
             Divider()
+                .overlay(RelayColors.hairline)
             stamp
                 .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
                 .padding(.top, 2)
         }
         .lineLimit(1)
@@ -179,61 +184,53 @@ struct RelayFleetFace: View {
 
     @ViewBuilder private var headline: some View {
         if let lead {
+            let leadTint = renderingMode == .fullColor ? lead.tint : Color.primary
             VStack(alignment: .leading, spacing: 0) {
                 Text(count(for: lead), format: .number)
                     .font(.system(size: figureSize, weight: .semibold, design: .serif).monospacedDigit())
+                    .foregroundStyle(leadTint)
+                    .widgetAccentable()
                     .minimumScaleFactor(0.45)
-                Label { Text(lead.title) } icon: { Image(systemName: lead.symbol) }
-                    .font(.headline)
+                Label {
+                    Text(lead.title)
+                        .foregroundStyle(RelayColors.inkPrimary)
+                } icon: {
+                    Image(systemName: lead.symbol)
+                        .foregroundStyle(leadTint)
+                        .widgetAccentable()
+                }
+                .font(.headline)
             }
         } else {
             VStack(alignment: .leading, spacing: 3) {
                 Image(systemName: statusSymbol)
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(hostCount == 0 ? Color.accentColor : RelayColors.review)
                     .widgetAccentable()
                 status
                     .font(.system(.title2, design: .serif, weight: .semibold))
+                    .foregroundStyle(RelayColors.inkPrimary)
                     .minimumScaleFactor(0.75)
             }
         }
     }
 
     private func ledgerRow(_ lane: Lane) -> some View {
-        HStack(spacing: 6) {
+        let countValue = count(for: lane)
+        let activeTint = (renderingMode == .fullColor && countValue > 0) ? lane.tint : RelayColors.inkSecondary
+        return HStack(spacing: 6) {
             Image(systemName: lane.symbol)
                 .frame(width: 16)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(activeTint)
+                .widgetAccentable()
             Text(lane.title)
+                .foregroundStyle(RelayColors.inkPrimary)
             Spacer(minLength: 4)
-            Text(count(for: lane), format: .number)
+            Text(countValue, format: .number)
                 .fontWeight(.semibold)
+                .foregroundStyle(countValue > 0 ? activeTint : RelayColors.inkSecondary)
                 .monospacedDigit()
         }
         .font(.subheadline)
     }
 }
-
-#if DEBUG
-#Preview("Priority and pairing", as: .systemSmall) {
-    ProntoFleetStatusWidget()
-} timeline: {
-    ProntoFleetStatusEntry(date: .now, hostCount: 2, waitingCount: 3, runningCount: 12, reviewCount: 1, savedAt: .now.addingTimeInterval(-240))
-    ProntoFleetStatusEntry.empty
-}
-
-#Preview("Lane ledger and all clear", as: .systemMedium) {
-    ProntoFleetStatusWidget()
-} timeline: {
-    ProntoFleetStatusEntry(date: .now, hostCount: 2, waitingCount: 0, runningCount: 12, reviewCount: 1, savedAt: .now.addingTimeInterval(-3600))
-    ProntoFleetStatusEntry(date: .now, hostCount: 1, waitingCount: 0, runningCount: 0, reviewCount: 0, savedAt: .now)
-}
-
-#if os(iOS)
-#Preview("Lock Screen", as: .accessoryRectangular) {
-    ProntoFleetStatusWidget()
-} timeline: {
-    ProntoFleetStatusEntry(date: .now, hostCount: 1, waitingCount: 0, runningCount: 4, reviewCount: 0, savedAt: .now.addingTimeInterval(-720))
-}
-#endif
-#endif

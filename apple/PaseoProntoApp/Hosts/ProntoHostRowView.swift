@@ -3,7 +3,7 @@ import struct ProntoModels.Host
 import ProntoState
 import SwiftUI
 
-/// Reusable fleet host row for T8 `ProntoHostsView` and T9 adaptive sidebar / host pickers.
+/// Reusable fleet host row for `ProntoHostsView` and adaptive sidebar / host pickers.
 public struct ProntoHostRowView: View {
     public enum Density: Sendable {
         case standard
@@ -44,31 +44,69 @@ public struct ProntoHostRowView: View {
     public var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let badgeText = presentation.badgeText(referenceDate: context.date)
-            VStack(alignment: .leading, spacing: density == .compact ? 6 : 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(host.hostname)
-                        .font(density == .compact ? .subheadline.weight(.semibold) : .headline)
-                        .lineLimit(1)
+            VStack(alignment: .leading, spacing: density == .compact ? 5 : 8) {
+                if density == .compact {
+                    HStack(alignment: .center, spacing: 6) {
+                        Circle()
+                            .fill(presentation.tint)
+                            .frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
 
-                    if isVerifiedSeed {
-                        Text("Seed")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.quaternary.opacity(0.7), in: Capsule())
+                        Text(host.hostname)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(RelayColors.inkPrimary)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 4)
+
+                        if isVerifiedSeed {
+                            Text("Seed")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(RelayColors.inkSecondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(RelayColors.lavenderMist, in: Capsule())
+                                .fixedSize()
+                        }
                     }
 
-                    Spacer(minLength: 8)
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(badgeText)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(
+                                presentation.status == .connected
+                                    ? RelayColors.inkSecondary
+                                    : presentation.tint
+                            )
+                            .lineLimit(1)
 
-                    reachabilityPill(text: badgeText)
-                }
+                        laneCountsRow
+                    }
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(host.hostname)
+                            .font(.headline)
+                            .foregroundStyle(RelayColors.inkPrimary)
+                            .lineLimit(1)
 
-                if density == .standard {
+                        if isVerifiedSeed {
+                            Text("Seed")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(RelayColors.inkSecondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(RelayColors.lavenderMist, in: Capsule())
+                        }
+
+                        Spacer(minLength: 8)
+
+                        reachabilityPill(text: badgeText)
+                    }
+
                     HStack(alignment: .center, spacing: 8) {
                         Text(displayEndpoint)
                             .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(RelayColors.inkSecondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
 
@@ -77,17 +115,17 @@ public struct ProntoHostRowView: View {
                         if let version = host.paseoVersion, !version.isEmpty {
                             Text("v\(version)")
                                 .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(RelayColors.inkSecondary)
                         }
                     }
-                }
 
-                laneCountsRow
+                    laneCountsRow
+                }
 
                 if let intentFeedback {
                     Label(intentFeedback.message, systemImage: "exclamationmark.triangle")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(RelayColors.waiting)
                         .lineLimit(2)
                 }
             }
@@ -103,7 +141,7 @@ public struct ProntoHostRowView: View {
                 .font(.caption2)
                 .accessibilityHidden(true)
             Text(text)
-                .font(.caption.weight(.medium))
+                .font(.caption.weight(.semibold))
                 .lineLimit(1)
         }
         .foregroundStyle(presentation.tint)
@@ -113,34 +151,51 @@ public struct ProntoHostRowView: View {
     }
 
     private var laneCountsRow: some View {
-        HStack(spacing: 12) {
-            laneCountItem(
-                label: density == .compact ? "W" : "Waiting",
-                count: waiting,
-                tint: waiting > 0 ? .orange : .secondary
-            )
-            laneCountItem(
-                label: density == .compact ? "R" : "Running",
-                count: running,
-                tint: running > 0 ? .blue : .secondary
-            )
-            laneCountItem(
-                label: density == .compact ? "V" : "Review",
-                count: review,
-                tint: review > 0 ? .green : .secondary
-            )
+        HStack(spacing: 10) {
+            if waiting == 0 && running == 0 && review == 0 {
+                Label("All clear", systemImage: RelayLaneKind.done.symbol)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(RelayColors.inkSecondary)
+            } else {
+                if waiting > 0 {
+                    laneCountItem(
+                        label: density == .compact ? "W" : "Waiting",
+                        count: waiting,
+                        tint: RelayLaneKind.waiting.tint
+                    )
+                }
+                if running > 0 {
+                    laneCountItem(
+                        label: density == .compact ? "R" : "Running",
+                        count: running,
+                        tint: RelayLaneKind.running.tint
+                    )
+                }
+                if review > 0 {
+                    laneCountItem(
+                        label: density == .compact ? "V" : "Review",
+                        count: review,
+                        tint: RelayLaneKind.review.tint
+                    )
+                }
+            }
             Spacer(minLength: 0)
         }
     }
 
     private func laneCountItem(label: String, count: Int, tint: Color) -> some View {
         HStack(spacing: 4) {
+            Circle()
+                .fill(tint)
+                .frame(width: 6, height: 6)
+                .accessibilityHidden(true)
             Text("\(count)")
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(tint)
+                .contentTransition(.numericText())
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(RelayColors.inkSecondary)
         }
     }
 

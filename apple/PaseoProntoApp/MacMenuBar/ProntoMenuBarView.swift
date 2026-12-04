@@ -45,7 +45,9 @@ struct ProntoMenuBarView: View {
                 hosts
             }
             if let feedback = triage.feedback ?? services.lastRefreshError {
-                Text(feedback).font(.callout).foregroundStyle(.secondary)
+                Text(feedback)
+                    .font(.callout)
+                    .foregroundStyle(RelayColors.inkSecondary)
             }
             Divider()
             footer
@@ -64,22 +66,37 @@ struct ProntoMenuBarView: View {
                 Text("Pronto").font(.system(.title2, design: .serif, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                if services.isRefreshing {
-                    ProgressView().controlSize(.small).accessibilityLabel("Refreshing hosts")
-                } else if !services.hosts.isEmpty {
+                if !services.hosts.isEmpty {
                     Button("Refresh Hosts", systemImage: "arrow.clockwise") {
                         Task { await services.refreshFleet() }
                     }
                     .labelStyle(.iconOnly)
+                    .symbolEffect(.rotate, isActive: services.isRefreshing)
+                    .disabled(services.isRefreshing)
                     .help("Refresh hosts")
                 }
             }
             if let savedAt = services.snapshot?.savedAt, !services.feeds.isEmpty {
                 let counts = services.totalCounts
                 HStack(spacing: 14) {
-                    Label("\(counts.waiting) waiting", systemImage: "hourglass")
-                    Label("\(counts.running) running", systemImage: "waveform.path.ecg")
-                    Label("\(counts.review) review", systemImage: "text.magnifyingglass")
+                    Label {
+                        Text("\(counts.waiting) waiting")
+                    } icon: {
+                        Image(systemName: RelayLaneKind.waiting.symbol)
+                            .foregroundStyle(counts.waiting > 0 ? RelayLaneKind.waiting.tint : .secondary)
+                    }
+                    Label {
+                        Text("\(counts.running) running")
+                    } icon: {
+                        Image(systemName: RelayLaneKind.running.symbol)
+                            .foregroundStyle(counts.running > 0 ? RelayLaneKind.running.tint : .secondary)
+                    }
+                    Label {
+                        Text("\(counts.review) review")
+                    } icon: {
+                        Image(systemName: RelayLaneKind.review.symbol)
+                            .foregroundStyle(counts.review > 0 ? RelayLaneKind.review.tint : .secondary)
+                    }
                 }
                 .font(.subheadline.monospacedDigit())
                 .lineLimit(1)
@@ -129,11 +146,15 @@ struct ProntoMenuBarView: View {
             }
             Spacer(minLength: 0)
             if !triage.isOffline(request.id.host), !request.readOnly {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     if request.kind != .question {
                         Button("Allow") { Task { await triage.respondFromMenu(request.id, behavior: .allow) } }
+                            .buttonStyle(.borderedProminent)
+                            .tint(RelayColors.primaryButtonFill)
                     }
                     Button("Deny", role: .destructive) { Task { await triage.respondFromMenu(request.id, behavior: .deny) } }
+                        .buttonStyle(.bordered)
+                        .tint(RelayColors.danger)
                 }
                 .disabled(triage.busy.contains(request.id))
             }
@@ -167,6 +188,7 @@ struct ProntoMenuBarView: View {
             Spacer(minLength: 4)
             Label(state.badgeText(), systemImage: state.systemImage)
                 .font(.caption.weight(.medium))
+                .foregroundStyle(state.tint)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(state.tint.opacity(0.13), in: .capsule)

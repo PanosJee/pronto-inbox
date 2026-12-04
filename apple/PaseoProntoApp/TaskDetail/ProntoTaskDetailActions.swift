@@ -3,17 +3,21 @@ import ProntoModels
 import SwiftUI
 
 struct ProntoTaskPermissionPreview: View {
-    @Environment(\.colorScheme) private var colorScheme
     let permission: PendingPermission
     let isSelectable: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            ProntoDetailHeading(title: permission.kind == .question ? "Question for You" : "Approval Required",
-                                icon: permission.kind == .question ? "questionmark.bubble" : "hand.raised")
-                .foregroundStyle(ProntoDetailPalette(colorScheme).waiting)
+            ProntoDetailHeading(
+                title: permission.kind == .question ? "Question for You" : "Approval Required",
+                icon: permission.kind == .question ? "questionmark.bubble" : "hand.raised"
+            )
+            .foregroundStyle(RelayColors.waiting)
+
             Text(verbatim: permission.summary)
                 .font(.subheadline)
+                .foregroundStyle(RelayColors.inkPrimary)
+
             if let command = prontoDetailNonblank(permission.command) {
                 ProntoDetailCode(source: command, isSelectable: isSelectable)
                     .accessibilityLabel("Proposed command")
@@ -34,6 +38,7 @@ struct ProntoTaskPermissionPreview: View {
 struct ProntoTaskPermissionControls: View {
     @Environment(ProntoAppServices.self) private var services
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: ProntoTaskDetailState
     let context: ProntoTaskSelectionContext
     let permission: PendingPermission
@@ -56,14 +61,14 @@ struct ProntoTaskPermissionControls: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             if requiresAnswers, questions.isEmpty {
                 Text("This request has no answer form. It can only be denied here.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
             }
             ForEach(questions) { question in
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 6) {
                     ProntoDetailMarkdown(source: question.prompt, isSelectable: false)
                     if question.options.isEmpty {
                         let answer = Binding(
@@ -71,12 +76,19 @@ struct ProntoTaskPermissionControls: View {
                             set: { state.textAnswers[question.id] = $0 }
                         )
                         TextField("Answer", text: answer, axis: .vertical)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(.plain)
+                            .padding(11)
                             .frame(minHeight: 44)
+                            .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                    .allowsHitTesting(false)
+                            }
                     } else {
                         Text(question.multiple ? "Select one or more" : "Select one")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(RelayColors.inkSecondary)
                         ForEach(question.options, id: \.self) { option in
                             optionButton(option, question: question)
                         }
@@ -98,10 +110,8 @@ struct ProntoTaskPermissionControls: View {
             respond(allow: true)
         } label: {
             Label(requiresAnswers ? "Submit Answers" : "Allow", systemImage: "checkmark")
-                .frame(minHeight: 44)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(.accentColor)
+        .buttonStyle(RelayPrimaryButtonStyle(compact: false))
         .disabled(requiresAnswers && !ProntoTaskActionController.validateAnswers(answers, for: permission))
         .accessibilityIdentifier("pronto.detail.allow")
 
@@ -109,41 +119,51 @@ struct ProntoTaskPermissionControls: View {
             respond(allow: false)
         } label: {
             Label("Deny", systemImage: "xmark")
-                .frame(minHeight: 44)
         }
-        .buttonStyle(.bordered)
-        .tint(ProntoDetailPalette(colorScheme).destructive)
+        .buttonStyle(RelayDestructiveButtonStyle(compact: false))
         .accessibilityIdentifier("pronto.detail.deny")
     }
 
     private func optionButton(_ option: String, question: Question) -> some View {
         let selected = state.questionID == permission.id && state.selectedAnswers[question.id, default: []].contains(option)
         return Button {
-            state.selectQuestion(permission.id)
-            if selected {
-                state.selectedAnswers[question.id]?.removeAll { $0 == option }
-                if state.selectedAnswers[question.id]?.isEmpty == true { state.selectedAnswers[question.id] = nil }
-            } else if question.multiple {
-                state.selectedAnswers[question.id, default: []].append(option)
-            } else {
-                state.selectedAnswers[question.id] = [option]
+            withAnimation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion)) {
+                state.selectQuestion(permission.id)
+                if selected {
+                    state.selectedAnswers[question.id]?.removeAll { $0 == option }
+                    if state.selectedAnswers[question.id]?.isEmpty == true { state.selectedAnswers[question.id] = nil }
+                } else if question.multiple {
+                    state.selectedAnswers[question.id, default: []].append(option)
+                } else {
+                    state.selectedAnswers[question.id] = [option]
+                }
             }
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: selected
                       ? (question.multiple ? "checkmark.square.fill" : "largecircle.fill.circle")
                       : (question.multiple ? "square" : "circle"))
-                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .foregroundStyle(selected ? Color.accentColor : RelayColors.inkSecondary)
                     .accessibilityHidden(true)
                 Text(verbatim: option)
+                    .foregroundStyle(RelayColors.inkPrimary)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
-            .font(.subheadline)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 44)
-            .background(selected ? Color.accentColor.opacity(0.10) : .primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(.rect)
+            .font(.subheadline.weight(selected ? .semibold : .regular))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(minHeight: 46)
+            .background(
+                selected ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.10) : RelayColors.surfaceSunken,
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor.opacity(0.65) : RelayColors.hairline, lineWidth: selected ? 1.5 : 1)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -174,55 +194,101 @@ struct ProntoTaskPermissionControls: View {
 struct ProntoTaskComposer: View {
     @Environment(ProntoAppServices.self) private var services
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Bindable var state: ProntoTaskDetailState
     let context: ProntoTaskSelectionContext
     let controller: ProntoTaskActionController
+    @State private var sentCue = false
 
     var body: some View {
         let task = state.summary(in: context)
         let reason = state.mutationBlock(in: context)
         let isSending = controller.pendingAction(for: state.key) == .replying
         let steering = task?.status == .running || task?.lane == .running
-        let palette = ProntoDetailPalette(colorScheme)
+        let canSubmit = reason == nil && !controller.isPending(for: state.key) && prontoDetailNonblank(state.draft) != nil
+        let isLocked = task?.isSubagentReadOnly == true || task?.lane == .archived || task?.status == .archived
+
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .bottom, spacing: 8) {
+            let pill = HStack(alignment: .bottom, spacing: 8) {
                 TextField(steering ? "Steer this turn…" : "Quick reply…", text: $state.draft, axis: .vertical)
                     .font(.callout)
+                    .foregroundStyle(RelayColors.inkPrimary)
                     .textFieldStyle(.plain)
                     .lineLimit(1...4)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 7)
+                    .padding(.leading, 14)
+                    .padding(.vertical, 10)
                     .frame(minHeight: 44)
-                    .background(palette.canvas, in: RoundedRectangle(cornerRadius: 9))
-                    .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.13)).allowsHitTesting(false) }
-                    .disabled(task?.isSubagentReadOnly == true || task?.lane == .archived || task?.status == .archived)
+                    .disabled(isLocked)
                     .accessibilityIdentifier("pronto.detail.replyDraft")
 
                 Button(action: send) {
-                    Label(steering ? "Send steering message" : "Send reply", systemImage: "arrow.up")
-                        .labelStyle(.iconOnly)
-                        .font(.body.weight(.semibold))
-                        .frame(minWidth: 32, minHeight: 44)
+                    Image(systemName: isSending ? "ellipsis" : "arrow.up")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(canSubmit ? Color(red: 1, green: 0.992, blue: 0.976) : RelayColors.inkSecondary.opacity(0.65))
+                        .frame(width: 34, height: 34)
+                        .background(
+                            canSubmit ? RelayColors.primaryButtonFill : RelayColors.surfaceSunken,
+                            in: Circle()
+                        )
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.accentColor)
-                .disabled(reason != nil || controller.isPending(for: state.key) || prontoDetailNonblank(state.draft) == nil)
+                .buttonStyle(.plain)
+                .disabled(!canSubmit)
+                .padding(.trailing, 4)
+                .accessibilityLabel(steering ? "Send steering message" : "Send reply")
                 .accessibilityIdentifier("pronto.detail.replySend")
             }
+
+            Group {
+                #if os(iOS)
+                if !reduceTransparency {
+                    pill
+                        .glassEffect(
+                            .regular.tint(RelayColors.surface.opacity(colorScheme == .dark ? 0.65 : 0.72)).interactive(),
+                            in: .rect(cornerRadius: 24)
+                        )
+                } else {
+                    fallbackSurface(pill)
+                }
+                #else
+                fallbackSurface(pill)
+                #endif
+            }
+
             if let reason {
                 Label(reason, systemImage: "lock")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(RelayColors.inkSecondary)
+                    .padding(.horizontal, 6)
             } else if isSending {
-                Text("Sending…").font(.caption).foregroundStyle(.secondary)
+                Text("Sending…")
+                    .font(.caption)
+                    .foregroundStyle(RelayColors.inkSecondary)
+                    .padding(.horizontal, 6)
+                    .contentTransition(.opacity)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: 700)
+        .animation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion), value: canSubmit)
+        .sensoryFeedback(.success, trigger: sentCue)
+        .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
-        .background(palette.surface)
-        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func fallbackSurface<Content: View>(_ content: Content) -> some View {
+        content
+            .background(RelayColors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .shadow(
+                color: colorScheme == .light ? Color.black.opacity(0.08) : .clear,
+                radius: 10,
+                y: 4
+            )
     }
 
     private func send() {
@@ -234,6 +300,7 @@ struct ProntoTaskComposer: View {
                   let task = state.summary(in: context), !controller.isPending(for: state.key) else { return }
             if await controller.performTaskAction(.reply(text: text), taskKey: state.key, task: task, services: services) {
                 if state.draft == original { state.draft = "" }
+                sentCue.toggle()
                 state.refreshAfterAction(services: services)
             }
         }

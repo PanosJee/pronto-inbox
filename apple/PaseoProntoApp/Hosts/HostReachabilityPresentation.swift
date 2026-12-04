@@ -68,13 +68,13 @@ public struct HostReachabilityPresentation: Equatable, Sendable {
     public var tint: Color {
         switch status {
         case .connected:
-            .green
+            RelayColors.review
         case .reconnecting:
-            .orange
+            RelayColors.waiting
         case .offline:
-            .secondary
+            RelayColors.inkSecondary
         case .tailscaleOff:
-            .orange
+            RelayColors.waiting
         }
     }
 
