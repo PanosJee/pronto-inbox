@@ -4,13 +4,8 @@ import struct ProntoModels.Host
 import ProntoState
 import SwiftUI
 
-/// Multiplatform lane triage feed with strictly non-duplicative chrome:
-/// - When a sidebar is visible (`showsLaneTabs == false`), the sidebar is the sole lane selector,
-///   host filter, and Add Host / Fleet Health surface; this column shows only the quiet native
-///   row list, non-blocking offline banner, and a single Refresh action.
-/// - When no sidebar is visible (`showsLaneTabs == true`, e.g. compact iPhone or Duo outer/folded),
-///   this view owns the compact lane selector strip, Host Filter menu (with Fleet Health entry),
-///   Refresh, and Pair Bridge Host toolbar actions.
+/// An inbox lane for every posture. The sidebar or compact lane strip owns navigation,
+/// while the primary toolbar consistently exposes refresh and the inbox actions menu.
 public struct ProntoLaneFeedView: View {
     @Environment(ProntoAppServices.self) private var services
 
@@ -20,7 +15,6 @@ public struct ProntoLaneFeedView: View {
     private let showsSidebarFallbackChrome: Bool
     private let onSelectTask: (ProntoTaskKey) -> Void
     private let onShowHosts: () -> Void
-    private let onAddHost: () -> Void
 
     public init(
         actionController: ProntoTaskActionController,
@@ -28,8 +22,7 @@ public struct ProntoLaneFeedView: View {
         allowsHorizontalLaneSwipe: Bool,
         showsSidebarFallbackChrome: Bool,
         onSelectTask: @escaping (ProntoTaskKey) -> Void,
-        onShowHosts: @escaping () -> Void,
-        onAddHost: @escaping () -> Void
+        onShowHosts: @escaping () -> Void
     ) {
         self.actionController = actionController
         self.showsLaneTabs = showsLaneTabs
@@ -37,7 +30,6 @@ public struct ProntoLaneFeedView: View {
         self.showsSidebarFallbackChrome = showsSidebarFallbackChrome
         self.onSelectTask = onSelectTask
         self.onShowHosts = onShowHosts
-        self.onAddHost = onAddHost
     }
 
     private var laneCounts: LaneCounts {
@@ -111,7 +103,7 @@ public struct ProntoLaneFeedView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            if showsSidebarFallbackChrome {
+            if showsSidebarFallbackChrome && services.hosts.count > 1 {
                 ToolbarItem(placement: .navigation) {
                     hostFilterMenu
                 }
@@ -131,12 +123,11 @@ public struct ProntoLaneFeedView: View {
                 .disabled(services.isRefreshing)
                 .accessibilityIdentifier("pronto.feed.refreshButton")
 
-                if showsSidebarFallbackChrome {
-                    Button(action: onAddHost) {
-                        Label("Pair Bridge Host", systemImage: "plus")
-                    }
-                    .accessibilityIdentifier("pronto.feed.pairButton")
-                }
+                ProntoInboxActions(
+                    scopedHostId: services.selectedHostId,
+                    onSelectTask: onSelectTask,
+                    onShowHosts: onShowHosts
+                )
             }
         }
     }
@@ -534,12 +525,6 @@ public struct ProntoLaneFeedView: View {
                         Label("\(host.hostname) · \(presentation.shortLabel)", systemImage: presentation.systemImage)
                     }
                 }
-            }
-
-            Divider()
-
-            Button(action: onShowHosts) {
-                Label("Fleet Health…", systemImage: "server.rack")
             }
         } label: {
             HStack(spacing: 4) {

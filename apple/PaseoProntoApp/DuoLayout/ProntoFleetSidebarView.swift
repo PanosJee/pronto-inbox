@@ -12,21 +12,15 @@ public struct ProntoFleetSidebarView: View {
     private let onSelectLane: (TaskSummary.Lane) -> Void
     private let onSelectHostScope: (String?) -> Void
     private let onInspectHost: (String) -> Void
-    private let onShowHostsOverview: () -> Void
-    private let onAddHost: () -> Void
 
     public init(
         onSelectLane: @escaping (TaskSummary.Lane) -> Void,
         onSelectHostScope: @escaping (String?) -> Void,
-        onInspectHost: @escaping (String) -> Void,
-        onShowHostsOverview: @escaping () -> Void,
-        onAddHost: @escaping () -> Void
+        onInspectHost: @escaping (String) -> Void
     ) {
         self.onSelectLane = onSelectLane
         self.onSelectHostScope = onSelectHostScope
         self.onInspectHost = onInspectHost
-        self.onShowHostsOverview = onShowHostsOverview
-        self.onAddHost = onAddHost
     }
 
     private var sortedHosts: [Host] {
@@ -56,13 +50,7 @@ public struct ProntoFleetSidebarView: View {
                     hostRow(host)
                 }
             } header: {
-                HStack {
-                    Text("Hosts")
-                    Spacer()
-                    Button("Health", action: onShowHostsOverview)
-                        .font(.caption.weight(.medium))
-                        .textCase(nil)
-                }
+                Text("Hosts")
             }
         }
         #if os(macOS)
@@ -71,14 +59,6 @@ public struct ProntoFleetSidebarView: View {
         .listStyle(.insetGrouped)
         #endif
         .navigationTitle("Pronto")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button(action: onAddHost) {
-                    Label("Pair Bridge Host", systemImage: "plus")
-                }
-                .accessibilityIdentifier("pronto.sidebar.pairButton")
-            }
-        }
     }
 
     private func laneRow(_ lane: TaskSummary.Lane) -> some View {

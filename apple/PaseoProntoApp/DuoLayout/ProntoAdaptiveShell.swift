@@ -214,11 +214,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                     },
                     onInspectHost: { hostId in
                         presentedSheet = .hostDetail(hostId)
-                    },
-                    onShowHostsOverview: {
-                        presentedSheet = .hosts
-                    },
-                    onAddHost: onAddHost
+                    }
                 )
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260)
             } content: {
@@ -232,8 +228,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                     },
                     onShowHosts: {
                         presentedSheet = .hosts
-                    },
-                    onAddHost: onAddHost
+                    }
                 )
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360)
             } detail: {
@@ -257,8 +252,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                     },
                     onShowHosts: {
                         presentedSheet = .hosts
-                    },
-                    onAddHost: onAddHost
+                    }
                 )
                 .navigationSplitViewColumnWidth(min: 280, ideal: 325)
                 #if os(iOS)
@@ -293,8 +287,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                         },
                         onShowHosts: {
                             presentedSheet = .hosts
-                        },
-                        onAddHost: onAddHost
+                        }
                     )
                 }
             } secondary: {
@@ -343,8 +336,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                             },
                             onShowHosts: {
                                 presentedSheet = .hosts
-                            },
-                            onAddHost: onAddHost
+                            }
                         )
                     }
                     .accessibilitySortPriority(1)
@@ -523,19 +515,8 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     }
 
     private func ensureRegularSelectionIfAvailable() {
-        let items = currentLaneItems
-        if let current = services.selectedTaskKey {
-            let existsInFleet = ProntoFeedQuery.resolveItem(
-                for: current,
-                feeds: services.feeds,
-                hosts: services.hosts,
-                reachabilityByHost: services.reachabilityByHost
-            ) != nil
-            if existsInFleet {
-                return
-            }
-        }
-        services.selectedTaskKey = items.first?.key
+        guard services.selectedTaskKey == nil else { return }
+        services.selectedTaskKey = currentLaneItems.first?.key
     }
 
     @discardableResult
@@ -581,8 +562,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
         }
     }
 
-    /// Native keyboard shortcuts (`⌘R`, `⌘1–4`, `⌘N`, `⌘⇧H`) scoped to the shell so macOS
-    /// and iPadOS hardware keyboard users get instant triage without editing `PaseoProntoApp.swift`.
+    /// Native keyboard shortcuts for refreshing, switching lanes, and opening Hosts.
     private var keyboardShortcutButtons: some View {
         Group {
             Button("Refresh Fleet") {
@@ -609,9 +589,6 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                 selectLane(.done)
             }
             .keyboardShortcut("4", modifiers: .command)
-
-            Button("Pair Bridge Host", action: onAddHost)
-                .keyboardShortcut("n", modifiers: .command)
 
             Button("Fleet Health") {
                 presentedSheet = .hosts
