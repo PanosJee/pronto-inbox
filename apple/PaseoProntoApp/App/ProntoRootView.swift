@@ -17,19 +17,17 @@ struct ProntoRootView: View {
             } else if services.hosts.isEmpty {
                 ProntoOnboardingView(onConnected: { _ in finishPairing() })
             } else {
-                NavigationStack {
-                    ProntoHostsView(onAddHost: { showsPairing = true })
-                }
-                .sheet(isPresented: $showsPairing, onDismiss: clearPairingRoute) {
-                    ProntoOnboardingView(
-                        presentationStyle: .sheet,
-                        onConnected: { _ in finishPairing() },
-                        onCancel: { showsPairing = false }
-                    )
-                    #if os(macOS)
-                    .frame(minWidth: 520, idealWidth: 600, minHeight: 540, idealHeight: 680)
-                    #endif
-                }
+                ProntoAdaptiveShell(onAddHost: { showsPairing = true })
+                    .sheet(isPresented: $showsPairing, onDismiss: clearPairingRoute) {
+                        ProntoOnboardingView(
+                            presentationStyle: .sheet,
+                            onConnected: { _ in finishPairing() },
+                            onCancel: { showsPairing = false }
+                        )
+                        #if os(macOS)
+                        .frame(minWidth: 520, idealWidth: 600, minHeight: 540, idealHeight: 680)
+                        #endif
+                    }
             }
         }
         .onChange(of: services.activeRoute, initial: true) { _, route in
