@@ -89,8 +89,9 @@ public struct RefreshFleetIntent: AppIntent {
 
     public func perform() async throws -> some IntentResult {
         defer { WidgetCenter.shared.reloadAllTimelines() }
+        let store = try OfflineSnapshotStore()
         do {
-            try await IntentExecutor(store: OfflineSnapshotStore()).refreshFleet(hostId: hostId)
+            try await IntentExecutor(store: store).refreshFleet(hostId: hostId)
         } catch {
             try Task.checkCancellation()
             #if os(iOS)
@@ -99,7 +100,9 @@ public struct RefreshFleetIntent: AppIntent {
             throw error
         }
         #if os(iOS)
-        if let hostId { await updateActivities(hostId: hostId, feedback: nil) }
+        if let hostId, let feed = try? await store.loadFleet()?.feeds.first(where: { $0.hostId == hostId }) {
+            await recoverActivities(from: feed)
+        }
         #endif
         return .result()
     }
@@ -148,6 +151,47 @@ private func updateActivities(hostId: String, taskId: String? = nil, permissionI
         state.intentFeedback = feedback
         await activity.update(ActivityContent(state: state, staleDate: content.staleDate,
                                               relevanceScore: content.relevanceScore))
+    }
+}
+
+private func recoverActivities(from feed: Feed) async {
+    let seenAt = Date.now
+    let stamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    for activity in Activity<ProntoActivityAttributes>.activities where activity.attributes.hostId == feed.hostId {
+        var state = activity.content.state
+        guard activity.activityState == .stale || state.phase == .offline || state.intentFeedback != nil else { continue }
+        let taskId = activity.attributes.taskId
+        guard let task = [feed.lanes.waiting, feed.lanes.running, feed.lanes.review, feed.lanes.done]
+            .lazy.compactMap({ $0.first(where: { $0.id == taskId }) }).first else {
+            await activity.end(nil, dismissalPolicy: .immediate)
+            continue
+        }
+
+        state.lastSeenAt = stamp.format(seenAt)
+        state.turnStartedAt = task.turnStartedAt.map { stamp.format($0) }
+        state.contextUsageRatio = task.contextUsageRatio
+        state.intentFeedback = nil
+        state.permissionSummary = nil
+        switch task.status {
+        case .running: state.phase = .running
+        case .waitingPermission:
+            state.phase = .waitingPermission
+            let permission = task.topPermission ?? feed.pendingPermissions.first { $0.agentId == taskId }
+            state.permissionSummary = permission.map { PushPermissionSummary(id: $0.id, kind: $0.kind) }
+        case .failed: state.phase = .failed
+        case .canceled: state.phase = .canceled
+        case .idle, .completed, .archived: state.phase = .completed
+        }
+
+        switch state.phase {
+        case .running, .waitingPermission:
+            let waiting = state.phase == .waitingPermission
+            await activity.update(ActivityContent(state: state, staleDate: seenAt.addingTimeInterval(waiting ? 300 : 120),
+                                                  relevanceScore: waiting ? 100 : 50))
+        default:
+            await activity.end(ActivityContent(state: state, staleDate: nil),
+                               dismissalPolicy: .after(seenAt.addingTimeInterval(60)))
+        }
     }
 }
 #endif
