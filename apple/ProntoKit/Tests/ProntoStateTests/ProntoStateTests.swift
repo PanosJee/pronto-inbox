@@ -200,7 +200,21 @@ private func detail(id: String, hostId: String) throws -> CachedTaskDetail {
     }
     object["lanes"] = lanes
     let feed = try ProntoJSON.decoder().decode(Feed.self, from: JSONSerialization.data(withJSONObject: object))
-    let accepted = DetailPrefetcher.candidates(feed)
+    let accepted = DetailPrefetcher.candidates(feed, limit: 100)
     let review = (4..<12).reversed().map { "review-\($0)" }
     #expect(accepted == [feed.lanes.waiting[0].id, "r"] + review)
+    #expect(DetailPrefetcher.candidates(feed, limit: 3) == [feed.lanes.waiting[0].id, "r", "review-11"])
+}
+
+@Test func prefetchCoversAllActiveTasksThatFitInTheOfflineCache() throws {
+    var object = try #require(JSONSerialization.jsonObject(with: fixture("feed")) as? [String: Any])
+    var lanes = try #require(object["lanes"] as? [String: [[String: Any]]])
+    let task = try #require(lanes["waiting"]?.first)
+    lanes["running"] = (0..<40).map { index in
+        task.merging(["id": "run-\(index)", "lane": "running"], uniquingKeysWith: { _, new in new })
+    }
+    object["lanes"] = lanes
+    let feed = try ProntoJSON.decoder().decode(Feed.self, from: JSONSerialization.data(withJSONObject: object))
+    #expect(DetailPrefetcher.candidates(feed, limit: 100) ==
+            [feed.lanes.waiting[0].id] + (0..<40).map { "run-\($0)" })
 }

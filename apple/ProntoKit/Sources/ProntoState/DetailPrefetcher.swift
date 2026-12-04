@@ -19,7 +19,7 @@ actor DetailPrefetcher {
 
     init(store: OfflineSnapshotStore) { self.store = store }
 
-    static func candidates(_ feed: Feed) -> [String] {
+    static func candidates(_ feed: Feed, limit: Int) -> [String] {
         var seen = Set<String>()
         var ids: [String] = []
         func add(_ tasks: [TaskSummary], limit: Int) {
@@ -29,18 +29,18 @@ actor DetailPrefetcher {
                 if seen.insert(task.id).inserted { ids.append(task.id) }
             }
         }
-        add(feed.lanes.waiting, limit: 24)
-        add(feed.lanes.running, limit: 24)
+        add(feed.lanes.waiting, limit: limit)
+        add(feed.lanes.running, limit: limit)
         let review = feed.lanes.review.filter { $0.lane == .review }.sorted {
             ($0.turnEndedAt ?? .distantPast) > ($1.turnEndedAt ?? .distantPast)
         }
-        add(review, limit: min(ids.count + 8, 24))
+        add(review, limit: min(ids.count + 8, limit))
         return ids
     }
 
     func schedule(_ feed: Feed, client: ProntoClient) {
         let now = ContinuousClock.now
-        let ids = Self.candidates(feed)
+        let ids = Self.candidates(feed, limit: store.tasksPerHost)
         let eligible = Set(ids)
         attemptedAt[feed.hostId] = attemptedAt[feed.hostId]?.filter {
             eligible.contains($0.key) && $0.value.duration(to: now) < .seconds(60)

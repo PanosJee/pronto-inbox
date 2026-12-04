@@ -17,7 +17,7 @@ public actor OfflineSnapshotStore {
     public enum Location: Sendable { case appGroup, applicationSupport, explicit }
     public nonisolated let directory: URL
     public nonisolated let location: Location
-    private let tasksPerHost: Int
+    nonisolated let tasksPerHost: Int
 
     public init(tasksPerHost: Int = 100) throws {
         let files = FileManager.default
