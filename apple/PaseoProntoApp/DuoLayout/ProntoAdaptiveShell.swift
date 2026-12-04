@@ -599,12 +599,3 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
         .accessibilityHidden(true)
     }
 }
-
-public extension ProntoAdaptiveShell where DetailProvider == ProntoInterimTaskDetailProvider {
-    init(onAddHost: @escaping () -> Void) {
-        self.init(
-            detailProvider: ProntoInterimTaskDetailProvider(),
-            onAddHost: onAddHost
-        )
-    }
-}

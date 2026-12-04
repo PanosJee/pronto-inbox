@@ -3,6 +3,7 @@ import SwiftUI
 struct ProntoRootView: View {
     @Environment(ProntoAppServices.self) private var services
     @State private var showsPairing = false
+    @State private var inspector = ProntoTaskDetailCoordinator()
 
     var body: some View {
         Group {
@@ -17,7 +18,10 @@ struct ProntoRootView: View {
             } else if services.hosts.isEmpty {
                 ProntoOnboardingView(onConnected: { _ in finishPairing() })
             } else {
-                ProntoAdaptiveShell(onAddHost: { showsPairing = true })
+                ProntoAdaptiveShell(
+                    detailProvider: ProntoInspectorDetailProvider(coordinator: inspector),
+                    onAddHost: { showsPairing = true }
+                )
                     .sheet(isPresented: $showsPairing, onDismiss: clearPairingRoute) {
                         ProntoOnboardingView(
                             presentationStyle: .sheet,
@@ -29,6 +33,9 @@ struct ProntoRootView: View {
                         #endif
                     }
             }
+        }
+        .onChange(of: ProntoTaskDetailSelection(services: services), initial: true) { _, selection in
+            inspector.update(selection, services: services)
         }
         .onChange(of: services.activeRoute, initial: true) { _, route in
             if route == .onboarding {
