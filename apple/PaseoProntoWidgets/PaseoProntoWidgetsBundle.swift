@@ -11,13 +11,13 @@ struct PaseoProntoWidgetsIntentsPackage: AppIntentsPackage {
     }
 }
 
-/// Initial multiplatform WidgetBundle so both `PaseoProntoWidgets-iOS` and `PaseoProntoWidgets-macOS`
-/// compile and embed cleanly. T6 adds `ProntoLiveActivity` (`#if os(iOS)`) and T7 expands the
-/// interactive widget set.
 @main
 struct PaseoProntoWidgetsBundle: WidgetBundle {
     var body: some Widget {
         ProntoFleetStatusWidget()
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        ProntoLiveActivity()
+        #endif
     }
 }
 
