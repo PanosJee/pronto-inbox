@@ -150,7 +150,7 @@ flowchart TD
 | `[x]` | **T7** | 3 | `ios-coder` | Interactive iOS + macOS Widgets & macOS `MenuBarExtra` Companion *(Primary Surface)* | `T6` | `apple/PaseoProntoWidgets/Widgets/`, `apple/PaseoProntoWidgets/PaseoProntoWidgetsBundle.swift`, `apple/PaseoProntoApp/MacMenuBar/` |
 | `[x]` | **T8** | 2.5 | `agy` | Zero-Login Seed Setup, Auto-Discovery & Disconnected-Host Feedback UI | `T5` | `apple/PaseoProntoApp/Onboarding/`, `apple/PaseoProntoApp/Hosts/` |
 | `[x]` | **T9** | 3 | `agy` | Spark-Inspired iPhone Duo & macOS Adaptive Shell + Lane Triage Feed | `T8` | `apple/PaseoProntoApp/DuoLayout/`, `apple/PaseoProntoApp/Feed/` |
-| `[~]` | **T10** | 3.5 | `ios-coder` | Better Paseo–Inspired Unfolded Task Details (Online + Offline Snapshot Mode) & Quick Reply | `T9` | `apple/PaseoProntoApp/TaskDetail/` |
+| `[x]` | **T10** | 3.5 | `ios-coder` | Better Paseo–Inspired Unfolded Task Details (Online + Offline Snapshot Mode) & Quick Reply | `T9` | `apple/PaseoProntoApp/TaskDetail/` |
 | `[ ]` | **T11** | 4 | `agy` + `omp+gpt` | End-to-End Integration, Offline Fault Injection, macOS App & iOS Simulator QA | `T3`, `T6`, `T7`, `T10` | Verification scripts, integration tests, walkthrough |
 
 > [!TIP]
