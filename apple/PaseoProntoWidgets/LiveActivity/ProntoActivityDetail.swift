@@ -35,11 +35,7 @@ struct ProntoActivityDetail: View {
     private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                origin
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .privacySensitive()
+                RelayActivityIdentity(host: activity.state.hostName, project: activity.state.projectName)
 
                 Group {
                     if let title = activity.state.title {
@@ -62,19 +58,6 @@ struct ProntoActivityDetail: View {
                 contextRing(ratio)
             }
         }
-    }
-
-    private var origin: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "server.rack")
-                .accessibilityHidden(true)
-            Text(activity.state.hostName)
-            if let project = activity.state.projectName {
-                Text("·").accessibilityHidden(true)
-                Text(project)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder

@@ -23,9 +23,7 @@ struct ProntoLiveActivity: Widget {
                     ProntoActivityDetail(activity: activity, surface: .expandedIsland)
                 }
             } compactLeading: {
-                Image(systemName: "terminal.fill")
-                    .foregroundStyle(activity.tint)
-                    .accessibilityLabel("Paseo Pronto")
+                RelayActivityMark()
             } compactTrailing: {
                 ProntoIslandStatus(activity: activity)
             } minimal: {
