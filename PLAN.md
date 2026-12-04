@@ -82,7 +82,7 @@ flowchart LR
 > **Production Dependency Policy (Zero Third-Party Runtime Deps)**
 > - `packages/apns-worker`: Native WebCrypto (`SubtleCrypto` ES256) + Cloudflare Workers `DurableObject` (`cloudflare:workers`) + `fetch` API only (`wrangler`, `vitest`, `@cloudflare/vitest-pool-workers` as devDependencies).
 > - `packages/paseo-pronto-bridge`: Paseo-provided `@getpaseo/plugin` + `zod` + Node built-ins (`node:http`, `node:fs/promises`, `node:child_process`, `node:crypto`) only.
-> - `apple/`: 100% native Apple frameworks (`SwiftUI`, `ActivityKit`, `WidgetKit`, `AppIntents`, `Network`, `Speech`, `UserNotifications`, `Observation`).
+> - `apple/`: 100% native Apple frameworks (`SwiftUI`, `ActivityKit`, `WidgetKit`, `AppIntents`, `Network`, `UserNotifications`, `Observation`).
 
 > [!IMPORTANT]
 > **Paseo Plugin Trust & Local Installation (`T11`)**
@@ -114,7 +114,7 @@ flowchart TD
     T7["T7: Interactive Widgets (iOS + macOS) & MenuBarExtra [agy]"]
     T8["T8: Zero-Login Onboarding, Host Health & Offline Banners [agy]"]
     T9["T9: iPhone Duo & macOS Adaptive Shell + Triage Feed [agy]"]
-    T10["T10: Unfolded Task Details (Online + Offline) & Voice Composer [agy]"]
+    T10["T10: Unfolded Task Details (Online + Offline) & Quick Reply [agy]"]
     T11["T11: End-to-End, Offline Fault Injection, macOS & Simulator QA [agy + omp+gpt]"]
 
     T0 --> T1
@@ -150,7 +150,7 @@ flowchart TD
 | `[x]` | **T7** | 3 | `ios-coder` | Interactive iOS + macOS Widgets & macOS `MenuBarExtra` Companion *(Primary Surface)* | `T6` | `apple/PaseoProntoWidgets/Widgets/`, `apple/PaseoProntoWidgets/PaseoProntoWidgetsBundle.swift`, `apple/PaseoProntoApp/MacMenuBar/` |
 | `[x]` | **T8** | 2.5 | `agy` | Zero-Login Seed Setup, Auto-Discovery & Disconnected-Host Feedback UI | `T5` | `apple/PaseoProntoApp/Onboarding/`, `apple/PaseoProntoApp/Hosts/` |
 | `[~]` | **T9** | 3 | `agy` | Spark-Inspired iPhone Duo & macOS Adaptive Shell + Lane Triage Feed | `T8` | `apple/PaseoProntoApp/DuoLayout/`, `apple/PaseoProntoApp/Feed/` |
-| `[ ]` | **T10** | 3.5 | `agy` | Better Paseo–Inspired Unfolded Task Details (Online + Offline Snapshot Mode) & Voice Composer | `T9` | `apple/PaseoProntoApp/TaskDetail/` |
+| `[ ]` | **T10** | 3.5 | `agy` | Better Paseo–Inspired Unfolded Task Details (Online + Offline Snapshot Mode) & Quick Reply | `T9` | `apple/PaseoProntoApp/TaskDetail/` |
 | `[ ]` | **T11** | 4 | `agy` + `omp+gpt` | End-to-End Integration, Offline Fault Injection, macOS App & iOS Simulator QA | `T3`, `T6`, `T7`, `T10` | Verification scripts, integration tests, walkthrough |
 
 > [!TIP]
@@ -345,7 +345,7 @@ Pure Swift 6.4 package supporting **both `.iOS(.v27)` and `.macOS(.v27)`** follo
 
 ---
 
-### T10 — Better Paseo–Inspired Unfolded Task Details (Online + Offline) & Voice Composer (`agy`)
+### T10 — Better Paseo–Inspired Unfolded Task Details (Online + Offline) & Quick Reply (`agy`)
 
 - **[NEW]** `apple/PaseoProntoApp/TaskDetail/`
 - Attention-first detail layout shown side-by-side when unfolded (iPhone Duo / iPad / macOS) and fully inspectable from `OfflineSnapshotStore` even when the host is offline:
@@ -355,7 +355,7 @@ Pure Swift 6.4 package supporting **both `.iOS(.v27)` and `.macOS(.v27)`** follo
   4. **Folded Work Summary & Timeline:** `Work · N steps · M tool calls` + `Edited N files +N −M` expandable file list, collapsible **First prompt** & **Last reply** Markdown cards, and compact typed tool/plan/checklist rows.
   5. **Subtasks:** Live/cached child & subagent rows with status badges, model/context pills, and status counts.
   6. **Usage & Activity:** Context ring, input/cached/output token mix bar, total cost, last turn duration, and timestamps.
-  7. **Quick Reply & Voice Composer:** Native `SFSpeechRecognizer` push-to-talk dictation + text reply bar (`POST /v1/tasks/:id/action` with `reply`), placed with the permission controls in the lower pane of the folded split arrangement when seated or standing.
+  7. **Quick Reply:** Text reply bar (`POST /v1/tasks/:id/action` with `reply`), placed with the permission controls in the lower pane of the folded split arrangement when seated or standing.
 
 **Done Criteria (T10):** Clean iOS & macOS builds + verification of unfolded task inspection in both **live** and **disconnected/offline snapshot** modes.
 
@@ -370,6 +370,7 @@ Pure Swift 6.4 package supporting **both `.iOS(.v27)` and `.macOS(.v27)`** follo
    - `cd apple/ProntoKit && swift test`
    - `xcodebuild -project apple/PaseoPronto.xcodeproj -scheme PaseoPronto -destination 'generic/platform=iOS Simulator' build`
    - `xcodebuild -project apple/PaseoPronto.xcodeproj -scheme PaseoPronto -destination 'platform=macOS' build`
+   - Verify the Relay design on the merged build: one lane picker per layout, a single Add Host entry, quiet task rows with detail alongside on wider displays, and semantic primary, secondary, and destructive buttons. Check stable pending labels, Reduce Motion, contrast in light and dark, and native WidgetKit/Live Activity presentation without duplicating app chrome.
 2. **Local Paseo + Tailscale Serve Smoke Test (`omp+gpt`):**
    - Install local plugin via `paseo plugin install /Users/panosjee/Sources/paseo-pronto/packages/paseo-pronto-bridge`, verify `paseo plugin ls` reports `running`.
    - Expose bridge with `tailscale serve --bg --https=6789 http://127.0.0.1:6789` and verify `/v1/health`, `/v1/hosts`, `/v1/feed`, `/v1/tasks/:id`, and `/v1/events`.

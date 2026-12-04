@@ -20,12 +20,12 @@
      - **Lock-Screen Intents:** If a `LiveActivityIntent` cannot reach the host, immediately surface an actionable error state (`Host offline — open app or check Tailscale`) rather than failing silently.
 
 3. **Pure SwiftUI & iPhone Duo–First Adaptive UX (Inspired by Spark on iPhone Duo & Better Paseo)**
-   - Built in pure Swift & SwiftUI (`ActivityKit`, `WidgetKit`, `AppIntents`, `Network`, `SFSpeechRecognizer`) for instant cold-start, native haptics, and voice input.
+   - Built in pure Swift & SwiftUI (`ActivityKit`, `WidgetKit`, `AppIntents`, `Network`) for instant cold-start and native haptics.
    - **Same Content & Actions in Every Pose — Only Layout Adapts (Zero Manual Settings):**
      - **Closed (iPhone Duo 5.4" outer display / standard iPhone):** Streamlined single-lane triage feed behind lane tabs with counts (`Waiting`, `Running`, `To Review`, `Done`), showing compact task cards (status, title, provider/model/thinking pill, live timer, context ring when >80%, and thumb-zone **Allow / Deny / Stop / Mark as read** actions).
      - **Fully Open (iPhone Duo 7.6" inner display / iPad / Stage Manager):** Automatic side-by-side layout via `NavigationSplitView` — state lanes & host/agent list on one side, full **Better Paseo–inspired Task Details** + live timeline & diff/command approval inspector on the other, eliminating back-and-forth screen switching.
      - **Partially Folded (Book Pose):** Interactive controls (**Allow / Deny**, prompt composer, diffs, sheets, and alerts) stay completely clear of the center **folding region** using iOS 27.1+ `ArrangementView` and `GeometryProxy.reservedRegions(kind: .division)` (with even-column grids aligned to the crease so layouts never jump).
-     - **Seated / Standing (Propped on Desk):** Acts as an ambient desktop companion — live agent transcript/diff & task telemetry on the primary pane and quick approval controls + voice/text reply composer on the secondary pane via `ArrangementView(.split)`.
+     - **Seated / Standing (Propped on Desk):** Acts as an ambient desktop companion — live agent transcript/diff & task telemetry on the primary pane and quick approval controls + text reply composer on the secondary pane via `ArrangementView(.split)`.
 
 ## Per-Agent Task Data & Progressive Disclosure (Inspired by `RoundRedDot/better-paseo`)
 
