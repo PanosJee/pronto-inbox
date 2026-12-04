@@ -11,11 +11,20 @@ import Testing
     #expect(try ProntoClient.normalizeSeed("http://127.0.0.1:8123/", tailnet: "example").absoluteString == "http://127.0.0.1:8123")
 }
 
-@Test(arguments: ["", "mac mini", "ftp://mac-mini", "https://user@mac-mini", "mac-mini?query", "mac-mini:65536"])
+@Test(arguments: ["", "mac mini", "ftp://mac-mini", "https://user@mac-mini", "mac-mini?query", "mac-mini:65536",
+                  "http://mac-mini.example.ts.net:6789", "http://localhost.example.com", "http://100.64.0.1"])
 func rejectsInvalidSeeds(seed: String) throws {
     do {
         _ = try ProntoClient.normalizeSeed(seed)
         Issue.record("Accepted invalid seed \(seed)")
+    } catch ProntoClientError.invalidSeed {}
+}
+
+@Test func explicitClientConstructionCannotBypassTheLoopbackHTTPRequirement() async throws {
+    let url = try #require(URL(string: "http://insecure.invalid:6789"))
+    do {
+        _ = try await ProntoClient(baseURL: url).action(taskId: "task-1", action: .reply(text: "Private reply"))
+        Issue.record("Sent a mutation to a cleartext remote route")
     } catch ProntoClientError.invalidSeed {}
 }
 

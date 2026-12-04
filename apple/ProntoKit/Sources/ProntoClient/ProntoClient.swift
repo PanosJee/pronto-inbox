@@ -21,7 +21,7 @@ public nonisolated enum ProntoClientError: LocalizedError, Sendable {
         case let .httpError(status, _): "The bridge returned HTTP \(status)."
         case .decodingError: "The bridge returned invalid data."
         case .permissionAlreadyResolved: "This permission has already been resolved."
-        case .invalidSeed: "Enter a MagicDNS hostname or an HTTP(S) bridge URL."
+        case .invalidSeed: "Enter a MagicDNS hostname or HTTPS bridge URL."
         case .invalidIdentifier: "The bridge resource ID is invalid."
         case .invalidResponse: "The bridge did not return an HTTP response."
         case .invalidEventStreamContentType: "The bridge did not return an event stream."
@@ -215,6 +215,9 @@ public nonisolated struct ProntoClient: Sendable {
               let host = components.host, !host.isEmpty,
               components.user == nil, components.password == nil, components.query == nil, components.fragment == nil
         else { return false }
+        if scheme == "http" && !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host.lowercased()) {
+            return false
+        }
         return components.port.map { (1...65535).contains($0) } ?? true
     }
 
