@@ -87,6 +87,59 @@ private func temporaryDirectory() -> URL {
     #expect(detail.detail.timeline.contains(where: { $0.diff != nil }))
 }
 
+@Test func coldBridgeKeepsCachedDetailsAndAcceptsASeedBeforePaseoAttaches() async throws {
+    let root = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try OfflineSnapshotStore(directory: root)
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [StartingBridgeProtocol.self]
+    let session = URLSession(configuration: configuration)
+    defer { session.invalidateAndCancel() }
+    let fleet = FleetSync(store: store, session: session)
+    let seed = try #require(URL(string: "https://cold-bridge.invalid:6789"))
+
+    let paired = try await fleet.refresh(seed: seed)
+    let host = try #require(paired.hosts.first(where: { $0.baseUrl == seed }))
+    #expect(paired.feeds.isEmpty)
+    let expectedFeed = try ProntoJSON.decoder().decode(Feed.self, from: fixture("feed"))
+    let expectedTask = try ProntoJSON.decoder().decode(CachedTaskDetail.self, from: fixture("cached-task"))
+    try await store.mergeFleet(feed: expectedFeed)
+    try await store.saveTask(expectedTask)
+    await fleet.reachability.record(.connected, hostId: host.hostId)
+
+    // The bridge restarted after the last heartbeat; the client still thought it was connected.
+    let detail = try await fleet.taskDetail(host: host, taskId: expectedTask.detail.id)
+    #expect(detail.isOffline)
+    #expect(detail.detail == expectedTask.detail)
+    #expect(detail.syncedAt == expectedTask.syncedAt)
+    #expect(await fleet.reachability.status(for: host.hostId).status == .offline)
+    #expect(try await fleet.refresh(seed: seed).feeds == [expectedFeed])
+}
+
+private final class StartingBridgeProtocol: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        do {
+            let hosts = url.path == "/v1/hosts"
+            let data = try hosts ? fixture("hosts") :
+                Data(#"{"error":"paseo_unavailable","message":"Waiting for the local Paseo SDK."}"#.utf8)
+            let response = try #require(HTTPURLResponse(
+                url: url, statusCode: hosts ? 200 : 503, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            ))
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+}
+
 private func detail(id: String, hostId: String) throws -> CachedTaskDetail {
     var object = try #require(JSONSerialization.jsonObject(with: fixture("task-detail")) as? [String: Any])
     object["id"] = id

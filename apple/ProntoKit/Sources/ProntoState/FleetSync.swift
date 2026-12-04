@@ -48,11 +48,22 @@ public actor FleetSync {
         let client = makeClient(seed)
         async let discovered = client.hosts()
         async let currentFeed = client.feed()
-        let (hosts, feed) = try await (discovered, currentFeed)
-        guard hosts.selfHost.hostId == feed.hostId else { throw FleetSyncError.mismatchedHost }
-        // Keep the reachable seed URL for this host even if discovery advertises another address.
-        let seedHost = hosts.selfHost.withBaseURL(seed)
-        let snapshot = try await store.mergeFleet(hosts: [seedHost] + hosts.discoveredHosts, feed: feed)
+        let hosts = try await discovered
+        let hostId = hosts.selfHost.hostId
+        let routes = [hosts.selfHost.withBaseURL(seed)] + hosts.discoveredHosts
+        let feed: Feed
+        do {
+            feed = try await currentFeed
+        } catch {
+            try Task.checkCancellation()
+            guard Self.isPaseoStarting(error) else { throw error }
+            // Paseo 0.19 can respond to discovery before the plugin has its SDK
+            // context. Pair the verified bridge but preserve any earlier feed.
+            await reachability.record(.offline, hostId: hostId)
+            return try await store.mergeFleet(hosts: routes)
+        }
+        guard hostId == feed.hostId else { throw FleetSyncError.mismatchedHost }
+        let snapshot = try await store.mergeFleet(hosts: routes, feed: feed)
         if prefetch { await prefetcher.schedule(feed, client: client) }
         return snapshot
     }
@@ -113,6 +124,10 @@ public actor FleetSync {
                 guard detail.hostId == host.hostId, detail.id == taskId else { throw FleetSyncError.mismatchedHost }
             } catch {
                 try Task.checkCancellation()
+                if Self.isPaseoStarting(error) {
+                    await reachability.record(.offline, hostId: host.hostId)
+                    return try await offlineDetail(host: host, taskId: taskId)
+                }
                 guard let clientError = error as? ProntoClientError else { throw error }
                 switch clientError {
                 case .hostUnreachable, .tailscaleUnavailable:
@@ -125,6 +140,11 @@ public actor FleetSync {
             return TaskDetailSnapshot(detail: detail, syncedAt: cached.syncedAt, source: .live)
         }
         return try await offlineDetail(host: host, taskId: taskId)
+    }
+
+    private static func isPaseoStarting(_ error: any Error) -> Bool {
+        guard case let .httpError(status, body) = error as? ProntoClientError, status == 503 else { return false }
+        return (try? ProntoJSON.decoder().decode(APIError.self, from: body))?.error == "paseo_unavailable"
     }
 
     private func offlineDetail(host: Host, taskId: String) async throws -> TaskDetailSnapshot {

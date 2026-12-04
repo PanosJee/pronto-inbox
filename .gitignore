@@ -13,3 +13,4 @@ xcuserdata/
 LocalSigning.xcconfig
 .DS_Store
 coverage/
+/.pmcp/
