@@ -1,0 +1,185 @@
+import Foundation
+import ProntoModels
+import Testing
+
+private func fixture(_ name: String) throws -> Data {
+    let repository = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent() // ProntoModelsTests
+        .deletingLastPathComponent() // Tests
+        .deletingLastPathComponent() // ProntoKit
+        .deletingLastPathComponent() // apple
+        .deletingLastPathComponent()
+    return try Data(contentsOf: repository.appending(path: "contracts/fixtures").appending(path: name))
+}
+
+private func decodeFixture<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
+    try ProntoJSON.decoder().decode(type, from: fixture(name))
+}
+
+@Test func healthFixture() throws {
+    let health = try decodeFixture(Health.self, "health.json")
+    #expect(health.hostId == "host-mac-mini")
+    #expect(health.tailnetDnsName == "mac-mini.example.ts.net")
+    #expect(health.paseoVersion == "0.19.1")
+}
+
+@Test(arguments: ["version", "ok"])
+func healthRejectsNonV1OrUnhealthyBridge(field: String) throws {
+    var object = try #require(JSONSerialization.jsonObject(with: fixture("health.json")) as? [String: Any])
+    if field == "version" {
+        object[field] = 2
+    } else {
+        object[field] = false
+    }
+    let data = try JSONSerialization.data(withJSONObject: object)
+    #expect(throws: DecodingError.self) {
+        try ProntoJSON.decoder().decode(Health.self, from: data)
+    }
+}
+
+@Test func hostsFixture() throws {
+    let hosts = try decodeFixture(Hosts.self, "hosts.json")
+    #expect(hosts.selfHost.baseUrl.absoluteString == "https://mac-mini.example.ts.net:6789")
+    #expect(hosts.selfHost.bridgeReachable)
+    let offline = try #require(hosts.discoveredHosts.first)
+    #expect(offline.hostId == "host-laptop")
+    #expect(!offline.online)
+    #expect(offline.paseoVersion == nil)
+}
+
+@Test func feedFixture() throws {
+    let feed = try decodeFixture(Feed.self, "feed.json")
+    let task = try #require(feed.lanes.waiting.first)
+    let permission = try #require(feed.pendingPermissions.first)
+    #expect(task.id == "task-42")
+    #expect(task.status == .waitingPermission)
+    #expect(task.topPermission == permission)
+    #expect(permission.requestedAt == feed.generatedAt)
+    #expect(permission.diff?.contains("+Next step") == true)
+}
+
+@Test func taskDetailFixtureEncodesAsFlatObject() throws {
+    var detail = try decodeFixture(TaskDetail.self, "task-detail.json")
+    #expect(detail.hostId == "host-mac-mini")
+    #expect(detail.summary.planSummary?.label == "Review edit")
+    #expect(detail.properties.linkedPrUrl?.path == "/demo/pull/42")
+    #expect(detail.usage.cachedTokens == 900)
+    #expect(detail.activity.lastMessageAt?.timeIntervalSince(detail.activity.createdAt) == 120)
+    #expect(detail.workSummary.files.first?.path == "notes.txt")
+    #expect(detail.subtasks.first?.parentId == detail.id)
+    #expect(detail.timeline.map(\.kind) == [.user, .tool, .assistant])
+
+    detail.summary.topPermission = nil
+    let encoded = try ProntoJSON.encoder().encode(detail)
+    let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    #expect(object["id"] as? String == "task-42")
+    #expect(object["title"] as? String == "Update notes")
+    #expect(object["summary"] == nil)
+    #expect(object["topPermission"] == nil)
+    #expect(try ProntoJSON.decoder().decode(TaskDetail.self, from: encoded) == detail)
+}
+
+@Test func cachedFleetFixture() throws {
+    let fleet = try decodeFixture(CachedFleetSnapshot.self, "cached-fleet.json")
+    #expect(fleet.version == 1)
+    #expect(fleet.hosts.map(\.hostId) == ["host-mac-mini", "host-laptop"])
+    let feed = try #require(fleet.feeds.first)
+    #expect(feed.hostId == "host-mac-mini")
+    #expect(feed.pendingPermissions.first?.agentId == "task-42")
+}
+
+@Test func cachedTaskFixture() throws {
+    let cached = try decodeFixture(CachedTaskDetail.self, "cached-task.json")
+    let detail = try decodeFixture(TaskDetail.self, "task-detail.json")
+    #expect(cached.version == 1)
+    #expect(cached.detail == detail)
+    #expect(cached.detail.firstPrompt == "Update the project notes.")
+    #expect(cached.detail.lastReply == "I drafted the notes update.")
+}
+
+@Test func allSSEFixtureRecords() throws {
+    let decoder = ProntoJSON.decoder()
+    let lines = try fixture("sse-events.ndjson").split(separator: 0x0A)
+    let events = try lines.map { try decoder.decode(ProntoSSEEvent.self, from: Data($0)) }
+    try #require(events.map(\.id) == [1, 2, 3, 4, 5, 6, 7])
+    guard case .heartbeat(let heartbeat) = events[0].payload,
+          case .turnStarted(let started) = events[1].payload,
+          case .permissionRequested(let requested) = events[2].payload,
+          case .feedPatch(let feed) = events[3].payload,
+          case .permissionResolved(let resolved) = events[4].payload,
+          case .turnFinished(let finished) = events[5].payload,
+          case .hostChanged(let host) = events[6].payload else {
+        Issue.record("Each SSE name must decode to its v1 payload case.")
+        return
+    }
+    #expect(heartbeat.serverTime == feed.generatedAt)
+    #expect(resolved.permissionId == requested.id)
+    #expect(started.taskId == finished.taskId)
+    #expect(finished.outcome == .completed)
+    #expect(finished.turnEndedAt.timeIntervalSince(started.turnStartedAt) == 60)
+    #expect(events[6].hostId == "host-laptop")
+    #expect(!host.bridgeReachable)
+}
+
+@Test func deviceRegistrationFixture() throws {
+    let registration = try decodeFixture(DeviceRegistration.self, "do-device-register.json")
+    #expect(registration.environment == .sandbox)
+    #expect(registration.bundleId == "app.pronto.client")
+    #expect(registration.activityTokens?["host-mac-mini/task-42"] == String(repeating: "ef", count: 32))
+}
+
+@Test func pushHostEventFixture() throws {
+    let event = try decodeFixture(PushHostEvent.self, "do-host-event.json")
+    #expect(event.eventType == .permissionRequested)
+    #expect(event.phase == .waitingPermission)
+    #expect(event.permissionSummary == PushPermissionSummary(id: "permission-1", kind: .diff))
+    #expect(event.staleAfterSeconds == 300)
+    #expect(event.turnStartedAt == event.sentAt)
+}
+
+@Test func activityFixtureDecodesWithDefaultFoundationSettings() throws {
+    let data = try fixture("activity-state.json")
+    #if os(iOS) && !targetEnvironment(macCatalyst)
+    var state = try JSONDecoder().decode(ProntoActivityAttributes.ContentState.self, from: data)
+    #else
+    var state = try JSONDecoder().decode(ActivityContentState.self, from: data)
+    #endif
+    #expect(state.phase == .waitingPermission)
+    #expect(state.lastSeenAt == "2026-12-04T10:00:00.000Z")
+    #expect(state.permissionSummary?.id == "permission-1")
+    state.phase = .running
+    state.permissionSummary = nil
+    let encoded = try JSONEncoder().encode(state)
+    let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    #expect(object["turnStartedAt"] as? String == "2026-12-04T10:00:00.000Z")
+    #expect(object["permissionSummary"] == nil)
+}
+
+@Test(arguments: ["1970-01-01T00:00:01Z", "1970-01-01T00:00:01.123456Z"])
+func wireDatesAcceptWholeAndFractionalSeconds(timestamp: String) throws {
+    let decoder = ProntoJSON.decoder()
+    let date = try decoder.decode(Date.self, from: Data("\"\(timestamp)\"".utf8))
+    let expected = timestamp.contains(".") ? 1.123456 : 1
+    #expect(abs(date.timeIntervalSince1970 - expected) < 0.000001)
+    let encoded = try ProntoJSON.encoder().encode(date)
+    let text = try decoder.decode(String.self, from: encoded)
+    #expect(text.hasSuffix("Z"))
+    let restored = try decoder.decode(Date.self, from: encoded)
+    #expect(abs(restored.timeIntervalSince(date)) < 0.001)
+}
+
+@Test func mutationRequestsUseV1DiscriminantsAndOmitAbsentFields() throws {
+    let encoder = ProntoJSON.encoder()
+    let denied = try encoder.encode(PermissionResponse(agentId: "task-42", behavior: .deny, message: "Not now"))
+    #expect(try JSONSerialization.jsonObject(with: denied) as? [String: String] == [
+        "agentId": "task-42", "behavior": "deny", "message": "Not now"
+    ])
+    let allowed = try encoder.encode(PermissionResponse(agentId: "task-42", behavior: .allow, answers: ["question-1": ["Yes"]]))
+    let allowance = try #require(JSONSerialization.jsonObject(with: allowed) as? [String: Any])
+    #expect(allowance["answers"] as? [String: [String]] == ["question-1": ["Yes"]])
+    #expect(allowance["message"] == nil)
+    #expect(try JSONSerialization.jsonObject(with: encoder.encode(TaskAction.markRead)) as? [String: String] == ["action": "mark_read"])
+    #expect(try JSONSerialization.jsonObject(with: encoder.encode(TaskAction.reply(text: "Continue"))) as? [String: String] == [
+        "action": "reply", "text": "Continue"
+    ])
+}
