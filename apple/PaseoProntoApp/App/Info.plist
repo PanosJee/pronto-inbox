@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>$(PRONTO_BUNDLE_PREFIX)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(PRONTO_URL_SCHEME)</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Paseo Pronto connects to local and Tailscale Paseo bridge hosts on your network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Paseo Pronto uses the microphone for push-to-talk dictation to your Paseo agents.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Paseo Pronto uses speech recognition to transcribe voice replies for your Paseo agents.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+</dict>
+</plist>
