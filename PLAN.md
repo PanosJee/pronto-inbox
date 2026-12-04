@@ -9,6 +9,8 @@ Build **Paseo Pronto**, an independent, 100% native Apple multiplatform client (
 3. **Full Offline Inspection & Disconnected-Host UX:** Explicit reachability state machine (`connected`, `reconnecting`, `offline`, `tailscaleOff`) backed by a persistent on-device offline snapshot store (hosts, lane feeds, **and full per-task `TaskDetail` snapshots** including First prompt, Last reply, folded work summary, timeline, Git/PR metadata, and subtasks) so you can still inspect what every agent was doing when hosts disconnect (`Offline Snapshot • last synced Xm ago`), plus DO alarms that mark Lock Screen Live Activities stale/offline automatically if a host sleeps mid-turn.
 4. **iPhone Duo–First Adaptive UX + Better Paseo Task Depth:** Continuous pose-adaptive layout inspired by *Spark on iPhone Duo* (`NavigationSplitView` + iOS 27.1+ `ArrangementView` / `.division` folding region), paired with *Better Paseo* (`RoundRedDot/better-paseo`) state lanes and progressive per-task disclosure when unfolded or on macOS/iPad.
 
+Native UI direction: editorial hierarchy and restrained status color, using Apple system controls and the Spark / Better Paseo interaction patterns above.
+
 Verified local environment baseline: **Xcode 27.2**, **iOS 27.2 SDK**, **macOS 27.2 SDK**, **Swift 6.4.2**, **Paseo 0.19.1**, **Tailscale**, **Node**, and **Bun**.
 
 ---
@@ -16,7 +18,7 @@ Verified local environment baseline: **Xcode 27.2**, **iOS 27.2 SDK**, **macOS 2
 ## Locked Architectural Decisions
 
 1. **Deployment Targets:** **iOS 27.1+ / iPadOS 27.1+ / iPhone Duo** and **macOS 27.1+** natively via one shared multiplatform SwiftUI app + `ProntoKit` SwiftPM package (`#if os(iOS)` guards iOS-only `ActivityKit` / Dynamic Island / `.division` folding region APIs; macOS adds `MenuBarExtra` + Desktop `WidgetKit` + native window ergonomics).
-2. **Independent Bundle IDs & No Apple Dev ID Required Yet:** Uses independent reverse-DNS identifiers centralized in `ios/Config.xcconfig`:
+2. **Independent Bundle IDs & No Apple Dev ID Required Yet:** Uses independent reverse-DNS identifiers centralized in `apple/Config.xcconfig`:
    - App Bundle ID: `app.pronto.client`
    - Widget Extension: `app.pronto.client.widgets`
    - App Group: `group.app.pronto.client`
@@ -80,7 +82,7 @@ flowchart LR
 > **Production Dependency Policy (Zero Third-Party Runtime Deps)**
 > - `packages/apns-worker`: Native WebCrypto (`SubtleCrypto` ES256) + Cloudflare Workers `DurableObject` (`cloudflare:workers`) + `fetch` API only (`wrangler`, `vitest`, `@cloudflare/vitest-pool-workers` as devDependencies).
 > - `packages/paseo-pronto-bridge`: Paseo-provided `@getpaseo/plugin` + `zod` + Node built-ins (`node:http`, `node:fs/promises`, `node:child_process`, `node:crypto`) only.
-> - `ios/`: 100% native Apple frameworks (`SwiftUI`, `ActivityKit`, `WidgetKit`, `AppIntents`, `Network`, `Speech`, `UserNotifications`, `Observation`).
+> - `apple/`: 100% native Apple frameworks (`SwiftUI`, `ActivityKit`, `WidgetKit`, `AppIntents`, `Network`, `Speech`, `UserNotifications`, `Observation`).
 
 > [!IMPORTANT]
 > **Paseo Plugin Trust & Local Installation (`T11`)**
@@ -336,7 +338,7 @@ Pure Swift 6.4 package supporting **both `.iOS(.v27)` and `.macOS(.v27)`** follo
 - Continuous adaptive container across every Apple form factor (zero manual mode switches):
   - **iPhone Duo Closed (5.4" outer display) / standard iPhone:** Single-column swipeable lane feed (`Waiting`, `Running`, `Review`, `Done` tabs with counts) + compact Better Paseo cards (status, red failure tint, provider/model/thinking pill, live timer, context ring >80%, subtask counts, swipe & thumb-zone **Allow / Deny / Stop / Mark as read / Archive** + native haptics).
   - **iPhone Duo Fully Open (7.6" inner display) / iPad / macOS:** Automatic side-by-side `NavigationSplitView` (Host/Lane sidebar + Feed + Selected Task Details) with macOS keyboard shortcuts (`⌘R` refresh, `↑/↓` navigate tasks, `⌘1–4` switch lanes).
-  - **iPhone Duo Partially Folded / Seated / Standing (`#if os(iOS)`):** Respects `GeometryProxy.reservedRegions(kind: .division)` (with `includeInactive` for even-column grids) and uses `ArrangementView(.split)` inside Task Detail so interactive controls never land on the hinge crease.
+  - **iPhone Duo Partially Folded / Seated / Standing (`#if os(iOS)`):** Reads `.division` through `GeometryProxy.reservedRegions(kind:options:layoutDirectionBehavior:)`, with `.includeInactive` only when aligning grids. Use SwiftUI’s native split-view fold handling or `ArrangementView` with `.arrangementViewStyle(.split)` as a top-level alternative for the folded layout; do not nest it inside `NavigationSplitView`, a list, or a scroll view. Keep task selection shared across poses.
   - **Offline Mode Indicators:** Offline hosts remain browsable in lanes with subtle cached-timestamp badges and live-action buttons cleanly guarded with `"Host offline"` feedback.
 
 **Done Criteria (T9):** Clean iOS & macOS builds + pose verification across iPhone, iPhone Duo (Closed / Open / Partially Folded / Seated), iPad, and macOS window resizing.
@@ -353,7 +355,7 @@ Pure Swift 6.4 package supporting **both `.iOS(.v27)` and `.macOS(.v27)`** follo
   4. **Folded Work Summary & Timeline:** `Work · N steps · M tool calls` + `Edited N files +N −M` expandable file list, collapsible **First prompt** & **Last reply** Markdown cards, and compact typed tool/plan/checklist rows.
   5. **Subtasks:** Live/cached child & subagent rows with status badges, model/context pills, and status counts.
   6. **Usage & Activity:** Context ring, input/cached/output token mix bar, total cost, last turn duration, and timestamps.
-  7. **Quick Reply & Voice Composer:** Native `SFSpeechRecognizer` push-to-talk dictation + text reply bar (`POST /v1/tasks/:id/action` with `reply`), pinned to the lower pane in seated/standing Duo pose via `ArrangementView(.split)`.
+  7. **Quick Reply & Voice Composer:** Native `SFSpeechRecognizer` push-to-talk dictation + text reply bar (`POST /v1/tasks/:id/action` with `reply`), placed with the permission controls in the lower pane of the folded split arrangement when seated or standing.
 
 **Done Criteria (T10):** Clean iOS & macOS builds + verification of unfolded task inspection in both **live** and **disconnected/offline snapshot** modes.
 
