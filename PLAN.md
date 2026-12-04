@@ -352,7 +352,7 @@ Pure Swift 6.4 package supporting **both `.iOS(.v27)` and `.macOS(.v27)`** follo
   1. **Offline Snapshot Ribbon (when host disconnected):** `"Offline Snapshot • mac-mini last synced 6m ago — read-only until reconnected"` + Retry button.
   2. **Attention-First Top Block:** Pending permission with syntax-tinted diff/command inspector + **Allow / Deny** (or disabled with offline explanation), structured question prompt, red failure notice, or live running turn clock + context bar.
   3. **Properties & Git:** Project icon/color, workspace, Git branch pill (`+ahead` green / `-behind` orange + dirty dot), linked PR, Paseo labels, middle-truncated copyable path, parent link.
-  4. **Folded Work Summary & Timeline:** `Work · N steps · M tool calls` + `Edited N files +N −M` expandable file list, collapsible **First prompt** & **Last reply** Markdown cards, and compact typed tool/plan/checklist rows.
+  4. **Latest Reply & Work:** Directly below the attention block, show the latest reply and `Edited N files +N −M`, with an expandable file list. Keep the **First prompt** and typed tool/plan/checklist timeline under disclosure. The open task adds information that isn't already in the lane row; it does not start with a summary grid.
   5. **Subtasks:** Live/cached child & subagent rows with status badges, model/context pills, and status counts.
   6. **Usage & Activity:** Context ring, input/cached/output token mix bar, total cost, last turn duration, and timestamps.
   7. **Quick Reply:** Text reply bar (`POST /v1/tasks/:id/action` with `reply`), placed with the permission controls in the lower pane of the folded split arrangement when seated or standing.
