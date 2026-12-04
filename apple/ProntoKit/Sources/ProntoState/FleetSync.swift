@@ -50,7 +50,7 @@ public actor FleetSync {
         async let currentFeed = client.feed()
         let hosts = try await discovered
         let hostId = hosts.selfHost.hostId
-        let routes = [hosts.selfHost.withBaseURL(seed)] + hosts.discoveredHosts
+        let routes = [hosts.selfHost.withBaseURL(seed)] + hosts.discoveredHosts.filter { $0.hostId != hostId }
         let feed: Feed
         do {
             feed = try await currentFeed
@@ -60,10 +60,10 @@ public actor FleetSync {
             // Paseo 0.19 can respond to discovery before the plugin has its SDK
             // context. Pair the verified bridge but preserve any earlier feed.
             await reachability.record(.offline, hostId: hostId)
-            return try await store.mergeFleet(hosts: routes)
+            return try await store.mergeDiscoveredFleet(hosts: routes, verifiedSeedId: hostId)
         }
         guard hostId == feed.hostId else { throw FleetSyncError.mismatchedHost }
-        let snapshot = try await store.mergeFleet(hosts: routes, feed: feed)
+        let snapshot = try await store.mergeDiscoveredFleet(hosts: routes, feed: feed, verifiedSeedId: hostId)
         if prefetch { await prefetcher.schedule(feed, client: client) }
         return snapshot
     }
@@ -165,11 +165,7 @@ public actor FleetSync {
                         try Task.checkCancellation()
                         if case let .hostChanged(changed) = event.payload {
                             // A host_changed payload identifies the subject, not the stream owner.
-                            if changed.hostId != hostId {
-                                await self.persist(host: changed)
-                            } else {
-                                await self.persist(host: changed.withBaseURL(host.baseUrl))
-                            }
+                            await self.persist(discoveredHost: changed)
                             continue
                         }
                         guard event.hostId == hostId else { throw FleetSyncError.mismatchedHost }
@@ -238,8 +234,8 @@ public actor FleetSync {
         await prefetcher.schedule(feed, client: client)
     }
 
-    private func persist(host: Host) async {
-        do { try await store.mergeFleet(hosts: [host]) }
+    private func persist(discoveredHost host: Host) async {
+        do { try await store.mergeDiscoveredFleet(hosts: [host]) }
         catch { logger.error("Failed to persist a host change; retained the prior snapshot") }
     }
 
@@ -268,7 +264,7 @@ private actor StreamLiveness {
     func check() -> (HeartbeatWatchdog.Decision, Int) { (watchdog.check(at: .now), sequence) }
 }
 
-private extension Host {
+extension Host {
     func withBaseURL(_ url: URL) -> Host {
         Host(hostId: hostId, hostname: hostname, dnsName: dnsName, baseUrl: url,
              online: online, bridgeReachable: bridgeReachable, lastSeenAt: lastSeenAt, paseoVersion: paseoVersion,

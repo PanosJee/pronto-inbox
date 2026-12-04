@@ -64,13 +64,33 @@ public actor OfflineSnapshotStore {
     /// Merge a single live update without losing other hosts' feeds written by another process.
     @discardableResult
     public func mergeFleet(hosts: [Host] = [], feed: Feed? = nil, savedAt: Date = .now) throws -> CachedFleetSnapshot {
+        try mergeFleet(hosts: hosts, feed: feed, savedAt: savedAt, routes: .replace)
+    }
+
+    /// Discovery can update metadata, not replace the independently configured route of a known host.
+    @discardableResult
+    func mergeDiscoveredFleet(hosts: [Host], feed: Feed? = nil, verifiedSeedId: String? = nil) throws -> CachedFleetSnapshot {
+        try mergeFleet(hosts: hosts, feed: feed, savedAt: .now, routes: .preserve(except: verifiedSeedId))
+    }
+
+    private enum RouteUpdate {
+        case replace
+        case preserve(except: String?)
+    }
+
+    private func mergeFleet(hosts: [Host], feed: Feed?, savedAt: Date,
+                            routes: RouteUpdate) throws -> CachedFleetSnapshot {
         try coordinate { root in
             let file = fleetFile(root)
             var snapshot = try read(CachedFleetSnapshot.self, at: file)
                 ?? CachedFleetSnapshot(savedAt: savedAt, hosts: [], feeds: [])
             for host in hosts {
                 if let index = snapshot.hosts.firstIndex(where: { $0.hostId == host.hostId }) {
-                    snapshot.hosts[index] = host
+                    if case let .preserve(exception) = routes, host.hostId != exception {
+                        snapshot.hosts[index] = host.withBaseURL(snapshot.hosts[index].baseUrl)
+                    } else {
+                        snapshot.hosts[index] = host
+                    }
                 } else {
                     snapshot.hosts.append(host)
                 }

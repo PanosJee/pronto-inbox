@@ -218,3 +218,22 @@ private func detail(id: String, hostId: String) throws -> CachedTaskDetail {
     #expect(DetailPrefetcher.candidates(feed, limit: 100) ==
             [feed.lanes.waiting[0].id] + (0..<40).map { "run-\($0)" })
 }
+
+@Test func discoveryUpdatesHostMetadataWithoutReplacingKnownRoutes() async throws {
+    let root = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try OfflineSnapshotStore(directory: root)
+    let hosts = try ProntoJSON.decoder().decode(Hosts.self, from: fixture("hosts"))
+    let peer = try #require(hosts.discoveredHosts.first)
+    try await store.mergeFleet(hosts: [hosts.selfHost, peer])
+    let differentURL = try #require(URL(string: "https://different.example.ts.net:6789"))
+    let changed = Host(hostId: peer.hostId, hostname: peer.hostname, dnsName: peer.dnsName, baseUrl: differentURL,
+                       online: true, bridgeReachable: true, waitingCount: 2, runningCount: 0, reviewCount: 0)
+    let newSeed = hosts.selfHost.withBaseURL(differentURL)
+    let discovered = try await store.mergeDiscoveredFleet(hosts: [newSeed, changed], verifiedSeedId: newSeed.hostId)
+    #expect(discovered.hosts.first(where: { $0.hostId == newSeed.hostId })?.baseUrl == differentURL)
+    let updatedPeer = try #require(discovered.hosts.first(where: { $0.hostId == peer.hostId }))
+    #expect(updatedPeer == changed.withBaseURL(peer.baseUrl))
+    let streamed = try await store.mergeDiscoveredFleet(hosts: [hosts.selfHost, changed])
+    #expect(streamed.hosts == discovered.hosts)
+}
