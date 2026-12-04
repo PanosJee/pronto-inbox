@@ -35,6 +35,7 @@ public struct ProntoOnboardingView: View {
     #if os(iOS)
     @State private var isPresentingScanner = false
     #endif
+    @ScaledMetric(relativeTo: .title) private var brandMarkSize: CGFloat = 40
 
     public init(
         presentationStyle: PresentationStyle = .standalone,
@@ -90,9 +91,10 @@ public struct ProntoOnboardingView: View {
                 .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle(presentationStyle == .standalone ? "Paseo Pronto" : "Pair Bridge Host")
+            .background(Color("Canvas"))
+            .navigationTitle(presentationStyle == .standalone ? "Connect a host" : "Pair Bridge Host")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(presentationStyle == .standalone ? .large : .inline)
+            .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 if presentationStyle == .sheet, let onCancel {
@@ -126,19 +128,18 @@ public struct ProntoOnboardingView: View {
     }
 
     private var editorialHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "network.badge.shield.half.filled")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.tint)
-                Text("ZERO-LOGIN TAILSCALE BRIDGE")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .tracking(0.8)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image("RelayMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: brandMarkSize, height: brandMarkSize)
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                Text("Paseo Pronto")
+                    .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
             }
-
-            Text(presentationStyle == .standalone ? "Connect to a Paseo host" : "Add or switch seed host")
-                .font(.title2.weight(.semibold))
 
             Text("Pair directly over your private tailnet. Pronto verifies the bridge identity and discovers sibling hosts without accounts or cloud relays.")
                 .font(.subheadline)
