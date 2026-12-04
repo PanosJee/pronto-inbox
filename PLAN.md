@@ -147,7 +147,7 @@ flowchart TD
 | `[x]` | **T4** | 1 | `omp+gpt` | `ProntoKit` Multiplatform SwiftPM Core (Models, Client, SSE, Reachability, Full Offline Store, Intents) | `T0` | `apple/ProntoKit/` |
 | `[x]` | **T5** | 2 | `agy` | Multiplatform Xcode Project (`iOS 27.1+` + `macOS 27.1+` + `WidgetExtension`, Unsigned Local Dev Ready) | `T4` | `apple/PaseoPronto.xcodeproj/`, `apple/Config.xcconfig`, `apple/PaseoProntoApp/App/`, entitlements |
 | `[x]` | **T6** | 2.5 | `agy` + `omp+gpt` | iOS Live Activities, Dynamic Island, StandBy & Lock-Screen Intents *(Primary Surface)* | `T5` | `apple/PaseoProntoWidgets/LiveActivity/`, `apple/ProntoKit/Sources/ProntoIntents/` *(UI/error feedback refinement)* |
-| `[~]` | **T7** | 3 | `ios-coder` | Interactive iOS + macOS Widgets & macOS `MenuBarExtra` Companion *(Primary Surface)* | `T6` | `apple/PaseoProntoWidgets/Widgets/`, `apple/PaseoProntoWidgets/PaseoProntoWidgetsBundle.swift`, `apple/PaseoProntoApp/MacMenuBar/` |
+| `[x]` | **T7** | 3 | `ios-coder` | Interactive iOS + macOS Widgets & macOS `MenuBarExtra` Companion *(Primary Surface)* | `T6` | `apple/PaseoProntoWidgets/Widgets/`, `apple/PaseoProntoWidgets/PaseoProntoWidgetsBundle.swift`, `apple/PaseoProntoApp/MacMenuBar/` |
 | `[x]` | **T8** | 2.5 | `agy` | Zero-Login Seed Setup, Auto-Discovery & Disconnected-Host Feedback UI | `T5` | `apple/PaseoProntoApp/Onboarding/`, `apple/PaseoProntoApp/Hosts/` |
 | `[~]` | **T9** | 3 | `agy` | Spark-Inspired iPhone Duo & macOS Adaptive Shell + Lane Triage Feed | `T8` | `apple/PaseoProntoApp/DuoLayout/`, `apple/PaseoProntoApp/Feed/` |
 | `[ ]` | **T10** | 3.5 | `agy` | Better Paseo–Inspired Unfolded Task Details (Online + Offline Snapshot Mode) & Voice Composer | `T9` | `apple/PaseoProntoApp/TaskDetail/` |
