@@ -11,6 +11,54 @@ public struct ProntoTaskKey: Hashable, Sendable {
     }
 }
 
+/// Unverified onboarding seed prefill extracted from a `pronto://onboarding` or `pronto://setup`
+/// deep link or QR payload. Always presented for explicit user review before connecting.
+public struct ProntoOnboardingDraft: Equatable, Sendable {
+    public enum Source: String, Equatable, Sendable {
+        case deepLink
+        case qrCode
+    }
+
+    public let seed: String
+    public let tailnet: String?
+    public let port: String?
+    public let source: Source
+
+    public init(seed: String, tailnet: String? = nil, port: String? = nil, source: Source) {
+        self.seed = seed
+        self.tailnet = tailnet
+        self.port = port
+        self.source = source
+    }
+
+    public init?(deepLinkURL url: URL) {
+        guard url.scheme?.lowercased() == ProntoRoute.scheme else { return nil }
+        let routeHost = url.host()?.lowercased() ?? ""
+        guard routeHost == "onboarding" || routeHost == "setup" else { return nil }
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let queryItems = components.queryItems, !queryItems.isEmpty else {
+            return nil
+        }
+
+        let values = Dictionary(
+            queryItems.compactMap { item -> (String, String)? in
+                guard let value = item.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !value.isEmpty else { return nil }
+                return (item.name.lowercased(), value)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        guard let rawSeed = values["seed"] ?? values["url"] ?? values["host"] else {
+            return nil
+        }
+        self.seed = rawSeed
+        self.tailnet = values["tailnet"] ?? values["suffix"]
+        self.port = values["port"]
+        self.source = .deepLink
+    }
+}
+
 /// Canonical `pronto://` deep-link routes shared across app views, widgets, and Live Activities.
 public enum ProntoRoute: Equatable, Sendable {
     case home

@@ -48,6 +48,7 @@ public final class ProntoAppServices {
     public private(set) var isStarted = false
 
     public var activeRoute: ProntoRoute?
+    public private(set) var pendingOnboardingDraft: ProntoOnboardingDraft?
     public var selectedHostId: String?
     public var selectedTaskKey: ProntoTaskKey?
     public var selectedLane: TaskSummary.Lane = .waiting
@@ -200,6 +201,12 @@ public final class ProntoAppServices {
         }
     }
 
+    /// Consumes and clears any pending unverified onboarding draft captured from a deep link.
+    public func consumePendingOnboardingDraft() -> ProntoOnboardingDraft? {
+        defer { pendingOnboardingDraft = nil }
+        return pendingOnboardingDraft
+    }
+
     /// Refreshes all currently configured hosts using the shared `IntentExecutor` (6s bounded timeout).
     public func refreshFleet(hostId: String? = nil) async {
         guard let intentExecutor else { return }
@@ -294,8 +301,10 @@ public final class ProntoAppServices {
         }
         activeRoute = route
         switch route {
-        case .home, .onboarding:
+        case .home:
             break
+        case .onboarding:
+            pendingOnboardingDraft = ProntoOnboardingDraft(deepLinkURL: url)
         case .host(let hostId):
             selectedHostId = hostId
         case .lane(let lane):
