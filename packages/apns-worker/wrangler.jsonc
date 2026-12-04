@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "pronto-apns-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-04",
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    // Automatic fetch spans include APNs URLs, whose paths contain device tokens.
+    "traces": { "enabled": false }
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "USER_PUSH_COORDINATOR", "class_name": "UserPushCoordinator" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserPushCoordinator"] }],
+  "secrets": { "required": ["APNS_KEY_ID", "APNS_TEAM_ID", "APNS_AUTH_KEY_P8"] }
+}

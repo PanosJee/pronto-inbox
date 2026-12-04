@@ -1,0 +1,16 @@
+{
+  "name": "@pronto/apns-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "mkdir -p .wrangler && wrangler types .wrangler/worker-configuration.d.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.3",
+    "typescript": "^6.0.0",
+    "vitest": "^4.1.0",
+    "wrangler": "4.171.0"
+  }
+}
