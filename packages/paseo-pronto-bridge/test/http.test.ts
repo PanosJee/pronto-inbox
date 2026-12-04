@@ -52,22 +52,28 @@ async function readStream(url: string) {
 }
 
 it('streams separate SSE fields over real TCP, preserves multiline JSON and keeps IDs monotonic across reconnects', async () => {
-  const { base, bridge } = await open();
-  const stream = await readStream(`${base}/v1/events`);
-  expect(await stream.next()).toMatchObject({ id: 1, event: 'heartbeat', data: { hostId } });
-  expect(await stream.next()).toEqual({ id: 2, event: 'feed_patch', data: feed });
-  const payload = { id: 'perm', agentId: 'task', hostId, requestedAt: generatedAt, kind: 'diff' as const,
-    summary: 'Edit', diff: '--- a/file\n+++ b/file\n-old\n+new' };
-  bridge.publish('permission_requested', payload);
-  expect(await stream.next()).toEqual({ id: 3, event: 'permission_requested', data: payload });
-  expect(await stream.next()).toMatchObject({ id: 4, event: 'heartbeat', data: { hostId } });
-  await stream.reader.cancel();
-  const next = await readStream(`${base}/v1/events`);
-  expect((await next.next()).id).toBeGreaterThan(4);
-  await next.next();
-  await bridge.close();
-  expect((await next.reader.read()).done).toBe(true);
-  await expect(fetch(`${base}/v1/health`)).rejects.toThrow();
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const { base, bridge } = await open();
+    const stream = await readStream(`${base}/v1/events`);
+    expect(await stream.next()).toMatchObject({ id: 1, event: 'heartbeat', data: { hostId } });
+    expect(await stream.next()).toEqual({ id: 2, event: 'feed_patch', data: feed });
+    const payload = { id: 'perm', agentId: 'task', hostId, requestedAt: generatedAt, kind: 'diff' as const,
+      summary: 'Edit', diff: '--- a/file\n+++ b/file\n-old\n+new' };
+    vi.advanceTimersByTime(40);
+    bridge.publish('permission_requested', payload);
+    expect(await stream.next()).toMatchObject({ id: 3, event: 'heartbeat', data: { hostId } });
+    expect(await stream.next()).toEqual({ id: 4, event: 'permission_requested', data: payload });
+    await stream.reader.cancel();
+    const next = await readStream(`${base}/v1/events`);
+    expect((await next.next()).id).toBeGreaterThan(4);
+    await next.next();
+    await bridge.close();
+    expect((await next.reader.read()).done).toBe(true);
+    await expect(fetch(`${base}/v1/health`)).rejects.toThrow();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('enforces every route when allowlisted and rejects unexpected host authority and browser origins', async () => {
