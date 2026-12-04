@@ -1,0 +1,1564 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://app.pronto.client/contracts/pronto-api-v1.schema.json",
+  "title": "Paseo Pronto v1 named wire and storage shapes",
+  "$defs": {
+    "Health": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "hostId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "hostname": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tailnetDnsName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "paseoVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ok": {
+          "const": true
+        },
+        "serverTime": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        }
+      },
+      "required": [
+        "version",
+        "hostId",
+        "hostname",
+        "tailnetDnsName",
+        "paseoVersion",
+        "ok",
+        "serverTime"
+      ],
+      "additionalProperties": false
+    },
+    "Host": {
+      "type": "object",
+      "properties": {
+        "hostId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "hostname": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dnsName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "baseUrl": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https?://"
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "bridgeReachable": {
+          "type": "boolean"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "paseoVersion": {
+          "type": "string"
+        },
+        "waitingCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runningCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reviewCount": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "hostId",
+        "hostname",
+        "dnsName",
+        "baseUrl",
+        "online",
+        "bridgeReachable",
+        "waitingCount",
+        "runningCount",
+        "reviewCount"
+      ],
+      "additionalProperties": false
+    },
+    "Hosts": {
+      "type": "object",
+      "properties": {
+        "selfHost": {
+          "$ref": "#/$defs/Host"
+        },
+        "discoveredHosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Host"
+          }
+        }
+      },
+      "required": [
+        "selfHost",
+        "discoveredHosts"
+      ],
+      "additionalProperties": false
+    },
+    "LaneCounts": {
+      "type": "object",
+      "properties": {
+        "waiting": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "running": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "review": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "archived": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "waiting",
+        "running",
+        "review",
+        "done",
+        "archived"
+      ],
+      "additionalProperties": false
+    },
+    "Feed": {
+      "type": "object",
+      "properties": {
+        "hostId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "generatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "counts": {
+          "$ref": "#/$defs/LaneCounts"
+        },
+        "lanes": {
+          "type": "object",
+          "properties": {
+            "waiting": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TaskSummary"
+              }
+            },
+            "running": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TaskSummary"
+              }
+            },
+            "review": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TaskSummary"
+              }
+            },
+            "done": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TaskSummary"
+              }
+            }
+          },
+          "required": [
+            "waiting",
+            "running",
+            "review",
+            "done"
+          ],
+          "additionalProperties": false
+        },
+        "pendingPermissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PendingPermission"
+          }
+        }
+      },
+      "required": [
+        "hostId",
+        "generatedAt",
+        "counts",
+        "lanes",
+        "pendingPermissions"
+      ],
+      "additionalProperties": false
+    },
+    "PendingPermission": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "agentId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "hostId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "kind": {
+          "enum": [
+            "command",
+            "diff",
+            "question",
+            "other"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "command": {
+          "type": "string"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Question"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "agentId",
+        "hostId",
+        "requestedAt",
+        "kind",
+        "summary"
+      ],
+      "additionalProperties": false
+    },
+    "Question": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "multiple": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "prompt",
+        "options",
+        "multiple"
+      ],
+      "additionalProperties": false
+    },
+    "PlanSummary": {
+      "type": "object",
+      "properties": {
+        "completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "completed",
+        "total"
+      ],
+      "additionalProperties": false
+    },
+    "TaskSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "hostId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "lane": {
+          "enum": [
+            "waiting",
+            "running",
+            "review",
+            "done",
+            "archived"
+          ]
+        },
+        "status": {
+          "enum": [
+            "idle",
+            "running",
+            "waitingPermission",
+            "completed",
+            "failed",
+            "canceled",
+            "archived"
+          ]
+        },
+        "failed": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "projectName": {
+          "type": "string"
+        },
+        "projectColor": {
+          "type": "string"
+        },
+        "projectIcon": {
+          "type": "string"
+        },
+        "workspaceName": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "thinkingLevel": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "turnStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "turnEndedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "waitingSince": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "contextUsageRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "planSummary": {
+          "$ref": "#/$defs/PlanSummary"
+        },
+        "subtaskCounts": {
+          "type": "object",
+          "properties": {
+            "running": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waiting": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "running",
+            "waiting",
+            "failed",
+            "done"
+          ],
+          "additionalProperties": false
+        },
+        "parentId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "isSubagentReadOnly": {
+          "type": "boolean"
+        },
+        "unread": {
+          "type": "boolean"
+        },
+        "topPermission": {
+          "$ref": "#/$defs/PendingPermission"
+        },
+        "lastError": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "hostId",
+        "lane",
+        "status",
+        "failed",
+        "title",
+        "subtaskCounts",
+        "isSubagentReadOnly",
+        "unread"
+      ],
+      "additionalProperties": false
+    },
+    "TaskDetail": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "hostId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "lane": {
+          "enum": [
+            "waiting",
+            "running",
+            "review",
+            "done",
+            "archived"
+          ]
+        },
+        "status": {
+          "enum": [
+            "idle",
+            "running",
+            "waitingPermission",
+            "completed",
+            "failed",
+            "canceled",
+            "archived"
+          ]
+        },
+        "failed": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "projectName": {
+          "type": "string"
+        },
+        "projectColor": {
+          "type": "string"
+        },
+        "projectIcon": {
+          "type": "string"
+        },
+        "workspaceName": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "thinkingLevel": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "turnStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "turnEndedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "waitingSince": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "contextUsageRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "planSummary": {
+          "$ref": "#/$defs/PlanSummary"
+        },
+        "subtaskCounts": {
+          "type": "object",
+          "properties": {
+            "running": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waiting": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "done": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "running",
+            "waiting",
+            "failed",
+            "done"
+          ],
+          "additionalProperties": false
+        },
+        "parentId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "isSubagentReadOnly": {
+          "type": "boolean"
+        },
+        "unread": {
+          "type": "boolean"
+        },
+        "topPermission": {
+          "$ref": "#/$defs/PendingPermission"
+        },
+        "lastError": {
+          "type": "string"
+        },
+        "properties": {
+          "$ref": "#/$defs/TaskProperties"
+        },
+        "usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "activity": {
+          "$ref": "#/$defs/TaskActivity"
+        },
+        "workSummary": {
+          "$ref": "#/$defs/WorkSummary"
+        },
+        "firstPrompt": {
+          "type": "string"
+        },
+        "lastReply": {
+          "type": "string"
+        },
+        "subtasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskSummary"
+          }
+        },
+        "timeline": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimelineEntry"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "hostId",
+        "lane",
+        "status",
+        "failed",
+        "title",
+        "subtaskCounts",
+        "isSubagentReadOnly",
+        "unread",
+        "properties",
+        "usage",
+        "activity",
+        "workSummary",
+        "subtasks",
+        "timeline"
+      ],
+      "additionalProperties": false
+    },
+    "TaskProperties": {
+      "type": "object",
+      "properties": {
+        "workspaceKind": {
+          "type": "string"
+        },
+        "directory": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "gitAhead": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gitBehind": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gitDirty": {
+          "type": "boolean"
+        },
+        "linkedPrUrl": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https?://"
+        },
+        "linkedPrNumber": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "color": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "parentTitle": {
+          "type": "string"
+        },
+        "parentArchived": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "labels"
+      ],
+      "additionalProperties": false
+    },
+    "Usage": {
+      "type": "object",
+      "properties": {
+        "contextRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cachedTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalCostUsd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lastTurnDurationMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "TaskActivity": {
+      "type": "object",
+      "properties": {
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "lastMessageAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "turnStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "waitingSince": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "lastErrorAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        }
+      },
+      "required": [
+        "createdAt"
+      ],
+      "additionalProperties": false
+    },
+    "WorkSummary": {
+      "type": "object",
+      "properties": {
+        "stepCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "toolCallCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "editedFileCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "linesAdded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "linesRemoved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "linesAdded": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "linesRemoved": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "path",
+              "linesAdded",
+              "linesRemoved"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "stepCount",
+        "toolCallCount",
+        "editedFileCount",
+        "linesAdded",
+        "linesRemoved",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "TimelineEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "kind": {
+          "enum": [
+            "user",
+            "assistant",
+            "tool",
+            "plan",
+            "checklist",
+            "error"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "PermissionResponse": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "agentId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+            },
+            "behavior": {
+              "const": "allow"
+            },
+            "message": {
+              "type": "string"
+            },
+            "answers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+              }
+            }
+          },
+          "required": [
+            "agentId",
+            "behavior"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "agentId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+            },
+            "behavior": {
+              "const": "deny"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "agentId",
+            "behavior"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "TaskAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "enum": [
+                "stop",
+                "mark_read",
+                "keep_unread",
+                "archive",
+                "unarchive"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "const": "reply"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "action",
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "MutationResult": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "minLength": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "error",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "DeviceRegistration": {
+      "type": "object",
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "bundleId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$"
+        },
+        "environment": {
+          "enum": [
+            "production",
+            "sandbox"
+          ]
+        },
+        "alertToken": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-fA-F]{2}){1,512}$"
+        },
+        "liveActivityStartToken": {
+          "type": "string",
+          "pattern": "^(?:[0-9a-fA-F]{2}){1,512}$"
+        },
+        "activityTokens": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-fA-F]{2}){1,512}$"
+          },
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}/[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+          }
+        }
+      },
+      "required": [
+        "deviceId",
+        "bundleId",
+        "environment"
+      ],
+      "additionalProperties": false
+    },
+    "PushPermissionSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "kind": {
+          "enum": [
+            "command",
+            "diff",
+            "question",
+            "other"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "PushHostEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hostId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+            },
+            "hostName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "taskId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "projectName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "phase": {
+              "enum": [
+                "running",
+                "waitingPermission",
+                "completed",
+                "failed",
+                "canceled",
+                "offline"
+              ]
+            },
+            "turnStartedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "Z$"
+            },
+            "contextUsageRatio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "permissionSummary": {
+              "$ref": "#/$defs/PushPermissionSummary"
+            },
+            "staleAfterSeconds": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 900
+            },
+            "sentAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "Z$"
+            },
+            "eventType": {
+              "enum": [
+                "turn_started",
+                "permission_requested",
+                "permission_resolved",
+                "turn_finished",
+                "task_closed"
+              ]
+            },
+            "outcome": {
+              "enum": [
+                "completed",
+                "failed",
+                "canceled"
+              ]
+            }
+          },
+          "required": [
+            "hostId",
+            "hostName",
+            "taskId",
+            "staleAfterSeconds",
+            "sentAt",
+            "eventType"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "hostId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+            },
+            "hostName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "eventType": {
+              "const": "host_heartbeat"
+            },
+            "staleAfterSeconds": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 900
+            },
+            "sentAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "Z$"
+            }
+          },
+          "required": [
+            "hostId",
+            "hostName",
+            "eventType",
+            "staleAfterSeconds",
+            "sentAt"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ActivityAttributes": {
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        },
+        "hostId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+        }
+      },
+      "required": [
+        "taskId",
+        "hostId"
+      ],
+      "additionalProperties": false
+    },
+    "ActivityContentState": {
+      "type": "object",
+      "properties": {
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string"
+        },
+        "projectName": {
+          "type": "string"
+        },
+        "phase": {
+          "enum": [
+            "running",
+            "waitingPermission",
+            "completed",
+            "failed",
+            "canceled",
+            "offline"
+          ]
+        },
+        "turnStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "contextUsageRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "permissionSummary": {
+          "$ref": "#/$defs/PushPermissionSummary"
+        },
+        "intentFeedback": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "hostName",
+        "phase",
+        "lastSeenAt"
+      ],
+      "additionalProperties": false
+    },
+    "SSEEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "event": {
+              "const": "heartbeat"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "hostId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+                },
+                "serverTime": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                }
+              },
+              "required": [
+                "hostId",
+                "serverTime"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "event",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "event": {
+              "const": "feed_patch"
+            },
+            "data": {
+              "$ref": "#/$defs/Feed"
+            }
+          },
+          "required": [
+            "id",
+            "event",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "event": {
+              "const": "permission_requested"
+            },
+            "data": {
+              "$ref": "#/$defs/PendingPermission"
+            }
+          },
+          "required": [
+            "id",
+            "event",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "event": {
+              "const": "permission_resolved"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "hostId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+                },
+                "agentId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+                },
+                "permissionId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+                }
+              },
+              "required": [
+                "hostId",
+                "agentId",
+                "permissionId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "event",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "event": {
+              "const": "turn_started"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "hostId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+                },
+                "taskId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+                },
+                "turnStartedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                }
+              },
+              "required": [
+                "hostId",
+                "taskId",
+                "turnStartedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "event",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "event": {
+              "const": "turn_finished"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "hostId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+                },
+                "taskId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$"
+                },
+                "turnEndedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "Z$"
+                },
+                "outcome": {
+                  "enum": [
+                    "completed",
+                    "failed",
+                    "canceled"
+                  ]
+                }
+              },
+              "required": [
+                "hostId",
+                "taskId",
+                "turnEndedAt",
+                "outcome"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "id",
+            "event",
+            "data"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "event": {
+              "const": "host_changed"
+            },
+            "data": {
+              "$ref": "#/$defs/Host"
+            }
+          },
+          "required": [
+            "id",
+            "event",
+            "data"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CachedFleetSnapshot": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Host"
+          }
+        },
+        "feeds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Feed"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "savedAt",
+        "hosts",
+        "feeds"
+      ],
+      "additionalProperties": false
+    },
+    "CachedTaskDetail": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "detail": {
+          "$ref": "#/$defs/TaskDetail"
+        }
+      },
+      "required": [
+        "version",
+        "syncedAt",
+        "detail"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

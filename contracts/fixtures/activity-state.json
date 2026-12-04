@@ -1,0 +1,13 @@
+{
+  "hostName": "mac-mini",
+  "title": "Update notes",
+  "projectName": "Demo",
+  "phase": "waitingPermission",
+  "turnStartedAt": "2026-12-04T10:00:00.000Z",
+  "lastSeenAt": "2026-12-04T10:00:00.000Z",
+  "contextUsageRatio": 0.83,
+  "permissionSummary": {
+    "id": "permission-1",
+    "kind": "diff"
+  }
+}

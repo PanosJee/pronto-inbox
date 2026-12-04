@@ -1,0 +1,29 @@
+{
+  "selfHost": {
+    "hostId": "host-mac-mini",
+    "hostname": "mac-mini",
+    "dnsName": "mac-mini.example.ts.net",
+    "baseUrl": "https://mac-mini.example.ts.net:6789",
+    "online": true,
+    "bridgeReachable": true,
+    "lastSeenAt": "2026-12-04T10:00:00.000Z",
+    "paseoVersion": "0.19.1",
+    "waitingCount": 1,
+    "runningCount": 0,
+    "reviewCount": 0
+  },
+  "discoveredHosts": [
+    {
+      "hostId": "host-laptop",
+      "hostname": "laptop",
+      "dnsName": "laptop.example.ts.net",
+      "baseUrl": "https://laptop.example.ts.net:6789",
+      "online": false,
+      "bridgeReachable": false,
+      "lastSeenAt": "2026-12-04T09:00:00.000Z",
+      "waitingCount": 0,
+      "runningCount": 0,
+      "reviewCount": 0
+    }
+  ]
+}

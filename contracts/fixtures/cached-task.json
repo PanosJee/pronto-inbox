@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "syncedAt": "2026-12-04T10:00:00.000Z",
+  "detail": {
+    "id": "task-42",
+    "hostId": "host-mac-mini",
+    "lane": "waiting",
+    "status": "waitingPermission",
+    "failed": false,
+    "title": "Update notes",
+    "projectName": "Demo",
+    "projectColor": "#536D80",
+    "projectIcon": "folder",
+    "workspaceName": "docs",
+    "provider": "codex",
+    "model": "gpt",
+    "thinkingLevel": "medium",
+    "mode": "default",
+    "turnStartedAt": "2026-12-04T10:00:00.000Z",
+    "waitingSince": "2026-12-04T10:00:00.000Z",
+    "contextUsageRatio": 0.83,
+    "planSummary": {
+      "completed": 1,
+      "total": 2,
+      "label": "Review edit"
+    },
+    "subtaskCounts": {
+      "running": 0,
+      "waiting": 0,
+      "failed": 0,
+      "done": 1
+    },
+    "isSubagentReadOnly": false,
+    "unread": true,
+    "topPermission": {
+      "id": "permission-1",
+      "agentId": "task-42",
+      "hostId": "host-mac-mini",
+      "requestedAt": "2026-12-04T10:00:00.000Z",
+      "kind": "diff",
+      "summary": "Review the workspace edit",
+      "diff": "--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1,2 @@\n-Old note\n+New note\n+Next step"
+    },
+    "properties": {
+      "workspaceKind": "worktree",
+      "directory": "/work/demo/docs",
+      "branch": "docs/update",
+      "gitAhead": 2,
+      "gitBehind": 1,
+      "gitDirty": true,
+      "linkedPrUrl": "https://example.com/demo/pull/42",
+      "linkedPrNumber": 42,
+      "labels": [
+        {
+          "name": "docs",
+          "color": "#536D80"
+        }
+      ]
+    },
+    "usage": {
+      "contextRatio": 0.83,
+      "inputTokens": 2100,
+      "cachedTokens": 900,
+      "outputTokens": 280,
+      "totalCostUsd": 0.02,
+      "lastTurnDurationMs": 32000
+    },
+    "activity": {
+      "createdAt": "2026-12-04T09:58:00Z",
+      "lastMessageAt": "2026-12-04T10:00:00.000Z",
+      "turnStartedAt": "2026-12-04T10:00:00.000Z",
+      "waitingSince": "2026-12-04T10:00:00.000Z"
+    },
+    "workSummary": {
+      "stepCount": 2,
+      "toolCallCount": 1,
+      "editedFileCount": 1,
+      "linesAdded": 2,
+      "linesRemoved": 1,
+      "files": [
+        {
+          "path": "notes.txt",
+          "linesAdded": 2,
+          "linesRemoved": 1
+        }
+      ]
+    },
+    "firstPrompt": "Update the project notes.",
+    "lastReply": "I drafted the notes update.",
+    "subtasks": [
+      {
+        "id": "task-43",
+        "hostId": "host-mac-mini",
+        "lane": "done",
+        "status": "completed",
+        "failed": false,
+        "title": "Check formatting",
+        "parentId": "task-42",
+        "subtaskCounts": {
+          "running": 0,
+          "waiting": 0,
+          "failed": 0,
+          "done": 0
+        },
+        "isSubagentReadOnly": true,
+        "unread": false
+      }
+    ],
+    "timeline": [
+      {
+        "id": "entry-1",
+        "at": "2026-12-04T10:00:00.000Z",
+        "kind": "user",
+        "text": "Update the project notes."
+      },
+      {
+        "id": "entry-2",
+        "at": "2026-12-04T10:00:00.000Z",
+        "kind": "tool",
+        "title": "Update notes.txt",
+        "diff": "--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1,2 @@\n-Old note\n+New note\n+Next step"
+      },
+      {
+        "id": "entry-3",
+        "at": "2026-12-04T10:00:00.000Z",
+        "kind": "assistant",
+        "text": "I drafted the notes update."
+      }
+    ]
+  }
+}

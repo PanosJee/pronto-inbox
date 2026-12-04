@@ -1,0 +1,17 @@
+{
+  "hostId": "host-mac-mini",
+  "hostName": "mac-mini",
+  "eventType": "permission_requested",
+  "taskId": "task-42",
+  "title": "Update notes",
+  "projectName": "Demo",
+  "phase": "waitingPermission",
+  "turnStartedAt": "2026-12-04T10:00:00.000Z",
+  "contextUsageRatio": 0.83,
+  "permissionSummary": {
+    "id": "permission-1",
+    "kind": "diff"
+  },
+  "staleAfterSeconds": 300,
+  "sentAt": "2026-12-04T10:00:00.000Z"
+}

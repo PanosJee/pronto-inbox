@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "hostId": "host-mac-mini",
+  "hostname": "mac-mini",
+  "tailnetDnsName": "mac-mini.example.ts.net",
+  "paseoVersion": "0.19.1",
+  "ok": true,
+  "serverTime": "2026-12-04T10:00:00.000Z"
+}

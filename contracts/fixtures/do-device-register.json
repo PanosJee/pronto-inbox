@@ -1,0 +1,10 @@
+{
+  "deviceId": "phone-1",
+  "bundleId": "app.pronto.client",
+  "environment": "sandbox",
+  "alertToken": "abababababababababababababababababababababababababababababababab",
+  "liveActivityStartToken": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+  "activityTokens": {
+    "host-mac-mini/task-42": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "savedAt": "2026-12-04T10:00:00.000Z",
+  "hosts": [
+    {
+      "hostId": "host-mac-mini",
+      "hostname": "mac-mini",
+      "dnsName": "mac-mini.example.ts.net",
+      "baseUrl": "https://mac-mini.example.ts.net:6789",
+      "online": true,
+      "bridgeReachable": true,
+      "lastSeenAt": "2026-12-04T10:00:00.000Z",
+      "paseoVersion": "0.19.1",
+      "waitingCount": 1,
+      "runningCount": 0,
+      "reviewCount": 0
+    },
+    {
+      "hostId": "host-laptop",
+      "hostname": "laptop",
+      "dnsName": "laptop.example.ts.net",
+      "baseUrl": "https://laptop.example.ts.net:6789",
+      "online": false,
+      "bridgeReachable": false,
+      "lastSeenAt": "2026-12-04T09:00:00.000Z",
+      "waitingCount": 0,
+      "runningCount": 0,
+      "reviewCount": 0
+    }
+  ],
+  "feeds": [
+    {
+      "hostId": "host-mac-mini",
+      "generatedAt": "2026-12-04T10:00:00.000Z",
+      "counts": {
+        "waiting": 1,
+        "running": 0,
+        "review": 0,
+        "done": 0,
+        "archived": 0
+      },
+      "lanes": {
+        "waiting": [
+          {
+            "id": "task-42",
+            "hostId": "host-mac-mini",
+            "lane": "waiting",
+            "status": "waitingPermission",
+            "failed": false,
+            "title": "Update notes",
+            "projectName": "Demo",
+            "projectColor": "#536D80",
+            "projectIcon": "folder",
+            "workspaceName": "docs",
+            "provider": "codex",
+            "model": "gpt",
+            "thinkingLevel": "medium",
+            "mode": "default",
+            "turnStartedAt": "2026-12-04T10:00:00.000Z",
+            "waitingSince": "2026-12-04T10:00:00.000Z",
+            "contextUsageRatio": 0.83,
+            "planSummary": {
+              "completed": 1,
+              "total": 2,
+              "label": "Review edit"
+            },
+            "subtaskCounts": {
+              "running": 0,
+              "waiting": 0,
+              "failed": 0,
+              "done": 1
+            },
+            "isSubagentReadOnly": false,
+            "unread": true,
+            "topPermission": {
+              "id": "permission-1",
+              "agentId": "task-42",
+              "hostId": "host-mac-mini",
+              "requestedAt": "2026-12-04T10:00:00.000Z",
+              "kind": "diff",
+              "summary": "Review the workspace edit",
+              "diff": "--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1,2 @@\n-Old note\n+New note\n+Next step"
+            }
+          }
+        ],
+        "running": [],
+        "review": [],
+        "done": []
+      },
+      "pendingPermissions": [
+        {
+          "id": "permission-1",
+          "agentId": "task-42",
+          "hostId": "host-mac-mini",
+          "requestedAt": "2026-12-04T10:00:00.000Z",
+          "kind": "diff",
+          "summary": "Review the workspace edit",
+          "diff": "--- a/notes.txt\n+++ b/notes.txt\n@@ -1 +1,2 @@\n-Old note\n+New note\n+Next step"
+        }
+      ]
+    }
+  ]
+}
