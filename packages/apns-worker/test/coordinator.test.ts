@@ -115,7 +115,7 @@ it("routes Push-to-Start, update and end with ActivityKit shapes, headers and pe
   });
   expect(start.body).toEqual({ aps: {
     event: "start", timestamp: expect.any(Number), "relevance-score": 100, "stale-date": Math.floor((now + 300_000) / 1000),
-    "attributes-type": "ProntoActivityAttributes", attributes: { taskId, hostId }, alert: expect.any(Object),
+    "attributes-type": "ProntoActivityAttributes", "input-push-token": 1, attributes: { taskId, hostId }, alert: expect.any(Object),
     "content-state": { ...activityState, lastSeenAt: iso(now), turnStartedAt: iso(now) },
   } });
   await stub.registerDevice({ deviceId: initial.deviceId, bundleId: initial.bundleId, environment: initial.environment, activityTokens });
@@ -133,6 +133,7 @@ it("routes Push-to-Start, update and end with ActivityKit shapes, headers and pe
   } });
   expect(end.url).toBe(update.url);
   expect(end.body).toMatchObject({ aps: { event: "end", "dismissal-date": expect.any(Number), "content-state": { phase: "failed" } } });
+  expect(end.body).not.toHaveProperty("aps.alert");
   await stub.ingestHostEvent(heartbeat(now + 2_500));
   await stub.ingestHostEvent(event("turn_started", now + 500));
   expect(apns).toHaveBeenCalledTimes(3);
@@ -173,6 +174,11 @@ it("keeps permission-specific staleness and ignores duplicate, expired and reord
   const alarm = () => runInDurableObject(stub, (_instance, ctx) => ctx.storage.getAlarm());
   await stub.ingestHostEvent(heartbeat(now - 130_000));
   expect(apns).toHaveBeenCalledTimes(1);
+  const permissionUpdate = await formatted(apns.mock.calls[0]);
+  expect(permissionUpdate.headers).toMatchObject({ "apns-push-type": "liveactivity", "apns-priority": "10" });
+  expect(permissionUpdate.body).toMatchObject({ aps: {
+    event: "update", alert: { title: "Permission requested", body: "Open Pronto to review the request." },
+  } });
   expect(await alarm()).toBe(now + 150_000);
   await stub.ingestHostEvent(heartbeat(now + 2_000));
   await stub.ingestHostEvent(heartbeat(now + 2_000));
@@ -181,7 +187,9 @@ it("keeps permission-specific staleness and ignores duplicate, expired and reord
   await stub.ingestHostEvent(heartbeat(now + 1_000, "other-host"));
   expect(apns).toHaveBeenCalledTimes(2);
   expect(await alarm()).toBe(now + 302_000);
-  expect((await formatted(apns.mock.calls[1])).body).toMatchObject({ aps: { event: "update", "relevance-score": 100,
+  const heartbeatUpdate = await formatted(apns.mock.calls[1]);
+  expect(heartbeatUpdate.body).not.toHaveProperty("aps.alert");
+  expect(heartbeatUpdate.body).toMatchObject({ aps: { event: "update", "relevance-score": 100,
     "content-state": { hostName, title: "Keep me", phase: "waitingPermission", lastSeenAt: iso(now + 2_000), permissionSummary: { id: "p1", kind: "diff" } } } });
   await stub.ingestHostEvent(event("permission_resolved", now + 1_000));
   expect(await alarm()).toBe(now + 122_000);

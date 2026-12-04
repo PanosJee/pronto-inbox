@@ -254,9 +254,9 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
           aps: { ...timeline, event: "end", "dismissal-date": timestamp + (delivery.dismissNow ? 0 : 60) } }, jwt, invalidTokens);
       } else if (device.push_token) {
         delivered = await this.#send({ ...target, token: device.push_token, type: "liveactivity", priority: notify ? 10 : 5,
-          aps: { ...timeline, event: "update", "stale-date": staleDate } }, jwt, invalidTokens);
+          aps: { ...timeline, event: "update", "stale-date": staleDate, ...(notify ? { alert } : {}) } }, jwt, invalidTokens);
       } else if (kind === "lifecycle" && device.start_token && !device.start_sent) {
-        const aps: LiveActivity = { ...timeline, event: "start", "stale-date": staleDate, alert,
+        const aps: LiveActivity = { ...timeline, event: "start", "stale-date": staleDate, alert, "input-push-token": 1,
           "attributes-type": "ProntoActivityAttributes", attributes: { hostId: host_id, taskId: task_id } };
         delivered = await this.#send({ ...target, token: device.start_token, type: "liveactivity", priority: 10, aps }, jwt, invalidTokens);
         if (delivered && this.#isCurrentTurn(task_key, generation)) {

@@ -3,8 +3,8 @@ import type { ActivityAttributes, ActivityContentState, DeviceRegistration } fro
 type Alert = { title: string; body: string };
 type Timeline = { timestamp: number; "content-state": ActivityContentState; "relevance-score": number };
 export type LiveActivity = (
-  | { event: "start"; attributes: ActivityAttributes; "attributes-type": "ProntoActivityAttributes"; alert: Alert; "stale-date": number }
-  | { event: "update"; "stale-date": number }
+  | { event: "start"; attributes: ActivityAttributes; "attributes-type": "ProntoActivityAttributes"; "input-push-token": 1; alert: Alert; "stale-date": number }
+  | { event: "update"; "stale-date": number; alert?: Alert }
   | { event: "end"; "dismissal-date": number }
 ) & Timeline;
 export type Push = {
