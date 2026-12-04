@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="porcelain" x1="43" y1="16" x2="87" y2="108" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFEF8"/>
+      <stop offset=".54" stop-color="#F7F6F2"/>
+      <stop offset="1" stop-color="#D7E3FA"/>
+    </linearGradient>
+  </defs>
+  <path transform="translate(161 201) scale(5.3)" fill="url(#porcelain)" fill-rule="evenodd" d="M8.7 116.9 33.6 39.4C40.9 16.9 57.4 5.5 78.9 5.5c23.6 0 40.6 16.9 40.6 39.7 0 24.7-19.3 44-43.9 44-10.1 0-19.2-2.7-25.7-7.7l-10.3 31.7c-.8 2.5-2.5 3.8-5.2 4.3l-22.1 4.3c-3.1.6-4.6-1.6-3.6-4.9ZM96 47a18.5 18.5 0 1 0-37 0 18.5 18.5 0 1 0 37 0Z"/>
+</svg>

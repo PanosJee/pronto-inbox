@@ -2,6 +2,14 @@
 
 Native Apple triage for Paseo hosts on your tailnet. System surfaces and full on-device task snapshots take priority over the in-app inbox. See [goals.md](goals.md) and the [implementation board](PLAN.md#task-board-for-agent-pickup).
 
+## Visual identity
+
+[Relay identity sheet](brand/relay.png) · [Editable artwork](brand/relay.svg)
+
+The looped **p** is the app mark; **Pip**, the two-eyed dot cluster, identifies a subagent. Cobalt, Lagoon, Iris, and Clay each have light and dark variants. Project and harness names stay visible beside their identifiers. A color identifies an entity, not whether a task succeeded or needs attention.
+
+The design takes its cue from [Craft’s illustrated objects](https://www.craft.do/) and [Apple’s material guidance](https://developer.apple.com/design/human-interface-guidelines/materials): quiet reading surfaces, with glass reserved for controls and navigation.
+
 ## v1 interchange
 
 [JSON Schema](contracts/pronto-api-v1.schema.json) contains the named REST, SSE, storage, and push shapes in `$defs`. Run `node --test contracts/verify-fixtures.test.mjs` without installing dependencies. All datetime fields are UTC RFC 3339 strings (fractional seconds optional). Omit absent optional fields; do not emit `null`. IDs are case-sensitive opaque strings. Use `hostId/taskId` for a fleet-wide activity token key. Compare neither task IDs nor SSE IDs across hosts.

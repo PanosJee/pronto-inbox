@@ -20,6 +20,11 @@
     { "path": "Config.xcconfig" },
     {
       "kind": "folder",
+      "path": "ProntoBrand",
+      "target-membership": ["PaseoPronto", "PaseoProntoWidgets-iOS", "PaseoProntoWidgets-macOS"],
+    },
+    {
+      "kind": "folder",
       "path": "PaseoProntoApp",
       "target-membership": [
         "PaseoPronto",

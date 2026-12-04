@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="864" viewBox="0 0 1200 864" role="img" aria-labelledby="title desc">
+  <title id="title">Pronto — Relay visual identity</title>
+  <desc id="desc">The Pronto identity in cobalt on warm paper. Four swatches pair light and dark accents. Pip is a tiny subagent with two eyes, two feet, and a satellite dot.</desc>
+  <defs>
+    <linearGradient id="well" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#e9effb"/><stop offset="1" stop-color="#cad8f3"/></linearGradient>
+    <linearGradient id="pipGlass" x2=".8" y2="1"><stop stop-color="#f5f0ff"/><stop offset=".38" stop-color="#d7c7f7"/><stop offset="1" stop-color="#a288cf"/></linearGradient>
+    <g id="pip"><circle cx="11" cy="18" r="5"/><path fill-rule="evenodd" d="M4 40a11 11 0 0 1 11-11c1.7 0 3.2.3 4.7.9C20.8 18.5 29.5 10 41 10c11.5 0 20 9 20 20 0 6.7-3.1 12.6-8.1 16.3A10.7 10.7 0 0 1 42.2 56a10.6 10.6 0 0 1-8.9-4.8 11.6 11.6 0 0 1-18.2-.3H15A11 11 0 0 1 4 40Zm28-10.5a3 3 0 0 0 6 0v-4a3 3 0 0 0-6 0Zm13-1.5a3 3 0 0 0 6 0v-4a3 3 0 0 0-6 0Z"/></g>
+    <style>.sans{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif}.mono{font-family:Menlo,'DejaVu Sans Mono',monospace;font-size:13px;letter-spacing:1.2px}.name{font-size:20px;font-weight:600}.note{font-size:18px}.hex{font-family:Menlo,monospace;font-size:13px}</style>
+  </defs>
+  <rect width="1200" height="864" fill="#F7F6F2"/>
+  <g class="sans" fill="#17263C">
+    <path d="M48 53H1152" stroke="#bfc2bd"/>
+    <text class="mono" x="48" y="36">PASEO  /  VISUAL IDENTITY</text><text class="mono" x="1152" y="36" text-anchor="end">RELAY SERIES   ·   01</text>
+    <text x="44" y="205" font-family="Georgia,serif" font-size="108" font-weight="700" letter-spacing="-6">Paseo Pronto</text>
+    <text x="50" y="263" font-family="Georgia,serif" font-style="italic" font-size="36">Your fleet, in focus.</text>
+    <text x="50" y="326" class="mono">NATIVE TRIAGE   /   iOS + macOS</text>
+    <rect x="747" y="76" width="405" height="280" rx="25" fill="url(#well)"/>
+    <text x="769" y="331" class="mono" fill="#394E70">FIG. 01   /   RELAY MARK</text>
+    <image x="856" y="85" width="186" height="218" xlink:href="relay-icon.png" preserveAspectRatio="xMidYMid meet"/>
+    <path d="M48 385H1152" stroke="#bfc2bd"/>
+    <text class="mono" x="48" y="414">01   /   IDENTITY COLORS</text><text class="mono" x="1152" y="414" text-anchor="end">LIGHT  ·  DARK</text>
+    <g transform="translate(48 435)"><rect width="276" height="50" fill="#305AD0"/><rect x="232" width="44" height="50" fill="#94B2FF"/><text class="name" y="81">Cobalt</text><text class="hex" y="105">305AD0  /  94B2FF</text></g>
+    <g transform="translate(324 435)"><rect width="276" height="50" fill="#16776F"/><rect x="232" width="44" height="50" fill="#75D7C6"/><text class="name" y="81">Lagoon</text><text class="hex" y="105">16776F  /  75D7C6</text></g>
+    <g transform="translate(600 435)"><rect width="276" height="50" fill="#7352A0"/><rect x="232" width="44" height="50" fill="#CFB1F4"/><text class="name" y="81">Iris</text><text class="hex" y="105">7352A0  /  CFB1F4</text></g>
+    <g transform="translate(876 435)"><rect width="276" height="50" fill="#A55239"/><rect x="232" width="44" height="50" fill="#F3AF91"/><text class="name" y="81">Clay</text><text class="hex" y="105">A55239  /  F3AF91</text></g>
+    <rect x="48" y="575" width="542" height="246" rx="22" fill="#202535"/>
+    <text x="72" y="612" class="mono" fill="#C8BDDB">02   /   SUBAGENT</text>
+    <text x="69" y="716" font-size="87" font-weight="600" letter-spacing="-5" fill="#F7F6F2">Pip</text>
+    <text x="73" y="786" class="note" fill="#ddd9e4">Two eyes and a trailing dot.</text>
+    <use xlink:href="#pip" transform="translate(361 620) scale(2.85)" fill="url(#pipGlass)"/>
+    <text class="mono" x="628" y="612">03   /   FIELD KEY</text>
+    <g transform="translate(629 638)"><path d="M2 7h8l3 4h13v13H2z" stroke="#16776F" stroke-width="2.5" stroke-linejoin="round" fill="none"/><text x="45" y="22" class="name">Project</text><text x="198" y="22" class="note">A folder in its own color.</text></g>
+    <path d="M628 680H1152" stroke="#d6d7d1"/>
+    <g transform="translate(629 692)"><g stroke="#305AD0" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="25" height="20" rx="4"/><path d="m7 9 4 4-4 4m8 0h5"/></g><text x="45" y="22" class="name">Harness</text><text x="198" y="22" class="note">A glyph beside its name.</text></g>
+    <path d="M628 734H1152" stroke="#d6d7d1"/>
+    <g transform="translate(629 746)"><use xlink:href="#pip" transform="scale(.45)" fill="#7352A0"/><text x="45" y="22" class="name">Subagent</text><text x="198" y="22" class="note">A Pip with a stable tint.</text></g>
+  </g>
+</svg>
