@@ -143,7 +143,7 @@ flowchart TD
 | `[x]` | **T0** | 0 | `omp+gpt` | Canonical v1 Wire Contract, Offline Snapshot Schema & Fixtures | — | `contracts/`, root `.gitignore`, `README.md` |
 | `[x]` | **T1** | 1 | `omp+gpt` | Cloudflare Per-User Durable Object APNs Worker (`UserPushCoordinator`) | `T0` | `packages/apns-worker/` |
 | `[x]` | **T2** | 1 | `omp+gpt` | Paseo Bridge: HTTP/SSE Server, Tailscale Discovery & Task Projector | `T0` | `packages/paseo-pronto-bridge/` *(excluding `push-dispatcher.ts`)* |
-| `[~]` | **T3** | 1.5 | `omp+gpt` | Paseo Bridge: Lifecycle Hooks, Active Heartbeats & DO Push Client | `T1`, `T2` | `packages/paseo-pronto-bridge/server/push-dispatcher.ts`, hook wiring in `index.server.ts`, `test/push-dispatcher.test.ts` |
+| `[x]` | **T3** | 1.5 | `omp+gpt` | Paseo Bridge: Lifecycle Hooks, Active Heartbeats & DO Push Client | `T1`, `T2` | `packages/paseo-pronto-bridge/server/push-dispatcher.ts`, hook wiring in `index.server.ts`, `test/push-dispatcher.test.ts` |
 | `[x]` | **T4** | 1 | `omp+gpt` | `ProntoKit` Multiplatform SwiftPM Core (Models, Client, SSE, Reachability, Full Offline Store, Intents) | `T0` | `apple/ProntoKit/` |
 | `[~]` | **T5** | 2 | `agy` | Multiplatform Xcode Project (`iOS 27.1+` + `macOS 27.1+` + `WidgetExtension`, Unsigned Local Dev Ready) | `T4` | `apple/PaseoPronto.xcodeproj/`, `apple/Config.xcconfig`, `apple/PaseoProntoApp/App/`, entitlements |
 | `[ ]` | **T6** | 2.5 | `agy` | iOS Live Activities, Dynamic Island, StandBy & Lock-Screen Intents *(Primary Surface)* | `T5` | `apple/PaseoProntoWidgets/LiveActivity/`, `apple/ProntoKit/Sources/ProntoIntents/` *(UI/error feedback refinement)* |
