@@ -200,7 +200,7 @@ public struct ProntoOnboardingView: View {
                     Text("Tailscale VPN not detected")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(RelayColors.inkPrimary)
-                    Text("Connect Tailscale on this device to reach tailnet bridges, or enter a local loopback bridge below.")
+                    Text("If your bridge runs over Tailscale, connect Tailscale first—or verify your address below. Some VPN configurations don’t expose tunnel interfaces locally.")
                         .font(.footnote)
                         .foregroundStyle(RelayColors.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -214,7 +214,7 @@ public struct ProntoOnboardingView: View {
                     } label: {
                         Label("Open Tailscale", systemImage: "arrow.up.forward.app")
                     }
-                    .buttonStyle(RelayPrimaryButtonStyle(compact: true))
+                    .buttonStyle(RelaySecondaryButtonStyle(compact: true))
                 }
 
                 Button("Check Again", systemImage: "arrow.clockwise") {
