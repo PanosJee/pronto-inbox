@@ -11,16 +11,20 @@ import { createDiscovery, type Host } from './discovery.js';
 import { createGitStatus } from './git.js';
 import { createBridgeHttp, HttpError } from './http.js';
 import { createProjector, parentKey, projectDetail, projectPermission, type Paseo } from './projector.js';
+import type { PushDispatcher } from './push-dispatcher.js';
 
 type Settings = z.output<typeof bridgeSettings.schema>;
 type Composition = {
   forwardDeviceRegistration?(config: Settings, device: DeviceRegistration): Promise<void>;
+  createPushDispatcher?(hostId: string): PushDispatcher;
 };
 
 export function contribute(server: PluginServerContext, composition: Composition = {}) {
   const settings = server.registerSettings(bridgeSettings);
   const home = resolve(process.env.PASEO_HOME || join(homedir(), '.paseo'));
   const hostId = `pronto-${createHash('sha256').update(hostname()).update('\0').update(home).digest('hex')}`;
+  const push = composition.createPushDispatcher?.(hostId);
+  const forwardDeviceRegistration = composition.forwardDeviceRegistration ?? push?.forwardDeviceRegistration;
   const store = createDeviceStore(join(home, 'pronto-bridge', 'devices.json'));
   const git = createGitStatus();
   const stop = createLocalStop(home);
@@ -33,6 +37,7 @@ export function contribute(server: PluginServerContext, composition: Composition
   let http: ReturnType<typeof createBridgeHttp> | undefined;
   let discovery: ReturnType<typeof createDiscovery> | undefined;
   let eventId = 0;
+  let pushSeeded = false;
   const projector = createProjector({ hostId, changed: (feed) => http?.publish('feed_patch', feed),
     failed: () => console.error('Pronto: a Paseo directory observation failed.') });
   const unavailable = () => new HttpError(503, 'paseo_unavailable', 'Pronto has not attached to the local Paseo SDK yet.');
@@ -47,7 +52,14 @@ export function contribute(server: PluginServerContext, composition: Composition
     if (!state.nodes.has(id)) throw new HttpError(404, 'task_not_found', 'Task not found on this host.');
     return { state, agent: paseo.agents.ref(id) };
   };
-  const attach = (paseo: Paseo) => projector.attach(paseo);
+  const attach = async (paseo: Paseo) => {
+    await projector.attach(paseo);
+    if (!push || pushSeeded || !projector.hasFeed()) return;
+    pushSeeded = true;
+    push.seed((function* () {
+      for (const { agent } of projector.current().entries.values()) yield agent;
+    })());
+  };
   const attachFromHook = (paseo: Paseo) => { void attach(paseo).catch(() => console.error('Pronto: failed to attach to the Paseo SDK.')); };
   server.handle(attachBridge, async (_input, { paseo }) => { await attach(paseo); return { ok: true as const }; });
   function noteAgent(agent: { id: string; parentAgentId: string | null }) {
@@ -63,32 +75,46 @@ export function contribute(server: PluginServerContext, composition: Composition
       }
     }),
     server.addHook('workspace.create.after', async (_event, { paseo }) => { attachFromHook(paseo); }),
-    server.addHook('agent.close.after', async (_event, { paseo }) => { attachFromHook(paseo); }),
-    server.addHook('agent.archive.after', async (_event, { paseo }) => { attachFromHook(paseo); }),
-    server.addHook('agent.turn.before', async ({ agent }, { paseo }) => {
+    server.addHook('agent.close.after', async (event, { paseo }) => {
+      attachFromHook(paseo);
+      push?.close(event);
+    }),
+    server.addHook('agent.archive.after', async (event, { paseo }) => {
+      attachFromHook(paseo);
+      push?.close(event);
+    }),
+    server.addHook('agent.turn.before', async (event, { paseo }) => {
+      const { agent } = event;
       attachFromHook(paseo);
       if (agent.background || !idPattern.test(agent.id)) return;
       noteAgent(agent);
-      const turnStartedAt = new Date().toISOString();
+      const turnStartedAt = push ? push.start(event) : new Date().toISOString();
+      if (!turnStartedAt) return;
       projector.turn(agent.id, { startedAt: turnStartedAt });
       http?.publish('turn_started', { hostId, taskId: agent.id, turnStartedAt });
     }),
-    server.addHook('agent.turn.after', async ({ agent, outcome }, { paseo }) => {
+    server.addHook('agent.turn.after', async (event, { paseo }) => {
+      const { agent, outcome } = event;
       attachFromHook(paseo);
       if (agent.background || !idPattern.test(agent.id)) return;
+      if (push && !push.finish(event)) return;
       noteAgent(agent);
       const turnEndedAt = new Date().toISOString();
       projector.turn(agent.id, { startedAt: projector.startedAt(agent.id), endedAt: turnEndedAt, outcome: outcome.kind });
       http?.publish('turn_finished', { hostId, taskId: agent.id, turnEndedAt, outcome: outcome.kind });
     }),
-    server.addHook('agent.permission.before', async ({ agent, request }, { paseo }) => {
+    server.addHook('agent.permission.before', async (event, { paseo }) => {
+      const { agent, request } = event;
       attachFromHook(paseo);
+      push?.permissionRequested(event);
       if (agent.background || !idPattern.test(agent.id) || !idPattern.test(request.id)) return;
       noteAgent(agent);
       http?.publish('permission_requested', projectPermission(hostId, agent.id, request, new Date().toISOString()));
     }),
-    server.addHook('agent.permission.after', async ({ agent, requestId }, { paseo }) => {
+    server.addHook('agent.permission.after', async (event, { paseo }) => {
+      const { agent, requestId } = event;
       attachFromHook(paseo);
+      push?.permissionResolved(event);
       if (agent.background || !idPattern.test(agent.id) || !idPattern.test(requestId)) return;
       http?.publish('permission_resolved', { hostId, agentId: agent.id, permissionId: requestId });
     }),
@@ -105,6 +131,7 @@ export function contribute(server: PluginServerContext, composition: Composition
   function configure(state: Awaited<ReturnType<typeof settings.read>>) {
     if (abort.signal.aborted || currentRevision === state.revision) return;
     currentRevision = state.revision;
+    push?.configure(state.status === 'ready' ? state.values : undefined);
     pending = pending.then(async () => {
       if (abort.signal.aborted || currentRevision !== state.revision) return;
       await closeHttp();
@@ -146,8 +173,8 @@ export function contribute(server: PluginServerContext, composition: Composition
           await respond(agent, await freshAgent(agent), id, response);
         },
         registerDevice: store.register,
-        forwardDeviceRegistration: config.apnsWorkerUrl && composition.forwardDeviceRegistration
-          ? composition.forwardDeviceRegistration.bind(undefined, config)
+        forwardDeviceRegistration: config.apnsWorkerUrl && forwardDeviceRegistration
+          ? forwardDeviceRegistration.bind(undefined, config)
           : undefined,
       });
       await bridge.listen();
@@ -161,6 +188,7 @@ export function contribute(server: PluginServerContext, composition: Composition
   void settings.read().then((state) => { if (currentRevision === undefined) configure(state); }, () => console.error('Pronto: could not read bridge settings.'));
   return async () => {
     abort.abort();
+    push?.stop();
     for (const cleanup of remove.reverse()) await cleanup();
     await pending;
     await closeHttp();
