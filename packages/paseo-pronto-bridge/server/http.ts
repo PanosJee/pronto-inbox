@@ -1,9 +1,10 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { z } from 'zod';
-import { deviceRegistration, idPattern, permissionResponse, taskAction, type DeviceRegistration, type PermissionResponse, type TaskAction } from '../shared/wire.js';
+import { createTaskRequest, deviceRegistration, idPattern, permissionResponse, taskAction, taskCreationWorkspaceId, type DeviceRegistration, type PermissionResponse, type TaskAction } from '../shared/wire.js';
 import type { Host } from './discovery.js';
 import type { Feed, PendingPermission } from './projector.js';
+import type { TaskCreationService } from './task-creation.js';
 
 export class HttpError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
@@ -31,6 +32,7 @@ export interface HttpOptions {
   hosts(): unknown;
   feed(): Feed;
   detail(id: string): Promise<unknown>;
+  taskCreation: TaskCreationService;
   action(id: string, action: TaskAction): Promise<void>;
   permission(id: string, response: PermissionResponse): Promise<void>;
   registerDevice(payload: DeviceRegistration): Promise<DeviceRegistration>;
@@ -125,9 +127,21 @@ export function createBridgeHttp(options: HttpOptions) {
       if (path === '/v1/hosts') return sendJson(res, 200, options.hosts());
       if (path === '/v1/feed') return sendJson(res, 200, options.feed());
       if (path === '/v1/events') return stream(res);
+      if (path === '/v1/task-creation') {
+        const query = new URLSearchParams(req.url?.slice(path.length + 1));
+        let workspaceId: string | undefined;
+        for (const [key, value] of query) {
+          if (key !== 'workspaceId' || workspaceId !== undefined || !taskCreationWorkspaceId.safeParse(value).success) {
+            throw new HttpError(400, 'invalid_request', 'Expected a single workspaceId query parameter or none.');
+          }
+          workspaceId = value;
+        }
+        return sendJson(res, 200, await options.taskCreation.options(workspaceId));
+      }
       const task = /^\/v1\/tasks\/([^/]+)$/.exec(path ?? '')?.[1];
       if (task) return sendJson(res, 200, await options.detail(routeId(task)));
     } else if (req.method === 'POST') {
+      if (path === '/v1/tasks') return sendJson(res, 201, await options.taskCreation.create(await readJson(req, createTaskRequest)));
       const actionId = /^\/v1\/tasks\/([^/]+)\/action$/.exec(path ?? '')?.[1];
       const permissionId = /^\/v1\/permissions\/([^/]+)\/respond$/.exec(path ?? '')?.[1];
       if (actionId) await options.action(routeId(actionId), await readJson(req, taskAction));

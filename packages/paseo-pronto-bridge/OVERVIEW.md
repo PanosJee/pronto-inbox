@@ -1,10 +1,12 @@
 # Paseo Pronto Bridge
 
-Makes a Paseo host available to the native Pronto client. It serves task feeds, folded work and timelines, permission decisions, task actions, and a live event stream. It also discovers bridge peers from local Tailscale status.
+Makes a Paseo host available to the native Pronto client. It serves task feeds, folded work and timelines, permission decisions, task actions, New Task, and a live event stream. It also discovers bridge peers from local Tailscale status.
 
 Requires Paseo 0.19.1 or later and Tailscale on the daemon host. The bridge listens on IPv4 loopback only; `bindPort` and `tailscaleServePort` both default to 6789. Point Tailscale Serve at the loopback listener and restrict the tailnet grant to the intended clients. Do not use Funnel. With `allowedTailnetLogins` set, every route requires one matching `Tailscale-User-Login` header (an empty list denies all requests). Identity headers are trusted only under the assumption that local processes and the configured Serve proxy are trusted; this is not authentication against other local processes. Probes from peer hosts must also be allowed to reach `/v1/health`.
 
 Paseo 0.19.1 supplies the local SDK only inside callbacks, not at server activation. Health, discovery and the event connection start immediately. Feed, task detail and mutations using the SDK return `503 paseo_unavailable` until the first normal Paseo lifecycle event or an authorized Paseo plugin RPC call to `bridge.attach` with `{}`. The installed CLI has no plugin RPC command. No extra sign-in is required, but a daemon that stays idle after startup needs that RPC to get its task feed immediately. `paseoVersion` reports the local CLI version when available.
+
+New Task lists active workspaces on the selected host and offers models that Paseo reports as selectable in that workspace. The initial prompt goes to the local Paseo daemon, not the push Worker. Retrying the same submission uses the same request ID to avoid launching another agent.
 
 Archive and unarchive use daemon-stored Pronto metadata and affect only the Pronto feed. A running task, pending permission, or active descendant prevents archive; archived tasks that resume elsewhere reappear in the active lanes. Paseo-native archive remains authoritative; 0.19.1 has no public restore method for it. Stop uses the existing local `paseo agent stop` command for full UUIDs. Subagent ancestry is recorded from plugin hooks when Paseo exposes it; the agent directory SDK does not expose a parent field for pre-existing agents. Permission response messages are supported by Paseo only on deny.
 

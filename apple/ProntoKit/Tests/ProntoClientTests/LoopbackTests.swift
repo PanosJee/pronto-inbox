@@ -130,10 +130,91 @@ func onlyCanonicalPermissionConflictMapsToAlreadyResolved(code: String) async th
     }
 }
 
-private func sseFixture() throws -> (wire: [String], events: [ProntoSSEEvent]) {
+@Test(arguments: [false, true])
+func taskCreationLoadsTheCanonicalOptions(selected: Bool) async throws {
+    let (listener, baseURL) = try await loopbackListener()
+    defer { listener.listener.cancel() }
+    let fixture = try fixtureData(selected ? "task-creation-models.json" : "task-creation-workspaces.json")
+    let expected = try ProntoJSON.decoder().decode(TaskCreationOptions.self, from: fixture)
+    let workspaceId = try #require(expected.workspaces.first?.id)
+    let client = testClient(baseURL)
+    let operation = Task { try await client.taskCreationOptions(workspaceId: selected ? workspaceId : nil) }
+    defer { operation.cancel() }
+    let connection = try await listener.accept()
+    defer { connection.cancel() }
+    let request = try await receiveHeaders(connection)
+    let target = try #require(request.split(separator: " ").dropFirst().first)
+    if selected {
+        #expect(target == "/v1/task-creation?workspaceId=workspace%2Bteam%26blue")
+    } else {
+        #expect(target == "/v1/task-creation")
+    }
+    try await sendJSON("200 OK", body: fixture, to: connection)
+    #expect(try await operation.value == expected)
+}
+
+@Test func taskCreationPostsOnlyTheFixtureFieldsAndReturnsTheCreatedTaskId() async throws {
+    let (listener, baseURL) = try await loopbackListener()
+    defer { listener.listener.cancel() }
+    let fixture = try fixtureData("create-task-request.json")
+    let submission = try ProntoJSON.decoder().decode(CreateTaskRequest.self, from: fixture)
+    let client = testClient(baseURL)
+    let operation = Task { try await client.createTask(submission) }
+    defer { operation.cancel() }
+    let connection = try await listener.accept()
+    defer { connection.cancel() }
+    let request = try await receiveHeaders(connection, includeBody: true)
+    #expect(request.hasPrefix("POST /v1/tasks HTTP/1.1\r\n"))
+    #expect(request.lowercased().contains("content-type: application/json"))
+    let bodyStart = try #require(request.range(of: "\r\n\r\n")).upperBound
+    let body = Data(request[bodyStart...].utf8)
+    var sent = try #require(JSONSerialization.jsonObject(with: body) as? [String: String])
+    sent["requestId"] = sent["requestId"]?.lowercased()
+    #expect(sent == (try JSONSerialization.jsonObject(with: fixture) as? [String: String]))
+    try await sendJSON("201 Created", body: fixtureData("create-task-result.json"), to: connection)
+    #expect(try await operation.value.taskId == "task-release-review")
+}
+
+@Test(arguments: ["paseo_unavailable", "paseo_offline", "unknown"])
+func taskCreationMapsOnlyCanonicalSetupAndOfflineCodes(code: String) async throws {
+    let (listener, baseURL) = try await loopbackListener()
+    defer { listener.listener.cancel() }
+    let client = testClient(baseURL)
+    let operation = Task { try await client.taskCreationOptions() }
+    defer { operation.cancel() }
+    let connection = try await listener.accept()
+    defer { connection.cancel() }
+    _ = try await receiveHeaders(connection)
+    let body = Data(#"{"error":"\#(code)","message":"Unavailable"}"#.utf8)
+    try await sendJSON("503 Service Unavailable", body: body, to: connection)
+    do {
+        _ = try await operation.value
+        Issue.record("Accepted an unavailable bridge response")
+    } catch ProntoClientError.paseoSetupRequired {
+        #expect(code == "paseo_unavailable")
+    } catch ProntoClientError.paseoOffline {
+        #expect(code == "paseo_offline")
+    } catch let ProntoClientError.httpError(status, returnedBody) {
+        #expect(code == "unknown")
+        #expect(status == 503)
+        #expect(returnedBody == body)
+    }
+}
+
+private func sendJSON(_ status: String, body: Data, to connection: NWConnection) async throws {
+    var response = Data("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
+    response.append(body)
+    try await send(response, to: connection)
+}
+
+private func fixtureData(_ name: String) throws -> Data {
     var root = URL(fileURLWithPath: #filePath)
     for _ in 0..<5 { root.deleteLastPathComponent() }
-    let source = try String(contentsOf: root.appendingPathComponent("contracts/fixtures/sse-events.ndjson"), encoding: .utf8)
+    return try Data(contentsOf: root.appendingPathComponent("contracts/fixtures").appendingPathComponent(name))
+}
+
+private func sseFixture() throws -> (wire: [String], events: [ProntoSSEEvent]) {
+    let source = String(decoding: try fixtureData("sse-events.ndjson"), as: UTF8.self)
     let decoder = ProntoJSON.decoder()
     var wire: [String] = []
     var events: [ProntoSSEEvent] = []
@@ -206,7 +287,7 @@ private func loopbackListener() async throws -> (LoopbackListener, URL) {
     }
 }
 
-private func receiveHeaders(_ connection: NWConnection) async throws -> String {
+private func receiveHeaders(_ connection: NWConnection, includeBody: Bool = false) async throws -> String {
     try await withDeadline {
         var request = Data()
         let separator = Data("\r\n\r\n".utf8)
@@ -214,7 +295,12 @@ private func receiveHeaders(_ connection: NWConnection) async throws -> String {
             let (body, ended) = try await receive(connection)
             request.append(body)
             if let range = request.range(of: separator) {
-                return String(decoding: request[..<range.upperBound], as: UTF8.self)
+                let headers = String(decoding: request[..<range.upperBound], as: UTF8.self)
+                guard includeBody else { return headers }
+                let field = headers.lowercased().components(separatedBy: "\r\n").first { $0.hasPrefix("content-length: ") }
+                let length = try #require(field.flatMap { Int($0.dropFirst("content-length: ".count)) })
+                let end = range.upperBound + length
+                if request.count >= end { return String(decoding: request[..<end], as: UTF8.self) }
             }
             if ended { throw LoopbackError.ended }
         }

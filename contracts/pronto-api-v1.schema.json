@@ -1559,6 +1559,53 @@
         "detail"
       ],
       "additionalProperties": false
+    },
+    "TaskCreationWorkspace": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "\\S" },
+        "name": { "type": "string", "minLength": 1 },
+        "projectName": { "type": "string", "minLength": 1 }
+      },
+      "required": ["id", "name"],
+      "additionalProperties": false
+    },
+    "TaskCreationModel": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "\\S" },
+        "label": { "type": "string", "minLength": 1 }
+      },
+      "required": ["id", "label"],
+      "additionalProperties": false
+    },
+    "TaskCreationOptions": {
+      "type": "object",
+      "properties": {
+        "workspaces": { "type": "array", "items": { "$ref": "#/$defs/TaskCreationWorkspace" } },
+        "models": { "type": "array", "items": { "$ref": "#/$defs/TaskCreationModel" } }
+      },
+      "required": ["workspaces", "models"],
+      "additionalProperties": false
+    },
+    "CreateTaskRequest": {
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "pattern": "\\S" },
+        "provider": { "type": "string", "pattern": "\\S" },
+        "prompt": { "type": "string", "pattern": "\\S" },
+        "requestId": { "type": "string", "maxLength": 36, "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" }
+      },
+      "required": ["workspaceId", "provider", "prompt", "requestId"],
+      "additionalProperties": false
+    },
+    "CreateTaskResult": {
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$" }
+      },
+      "required": ["taskId"],
+      "additionalProperties": false
     }
   }
 }
