@@ -145,10 +145,10 @@ flowchart TD
 | `[x]` | **T2** | 1 | `omp+gpt` | Paseo Bridge: HTTP/SSE Server, Tailscale Discovery & Task Projector | `T0` | `packages/paseo-pronto-bridge/` *(excluding `push-dispatcher.ts`)* |
 | `[x]` | **T3** | 1.5 | `omp+gpt` | Paseo Bridge: Lifecycle Hooks, Active Heartbeats & DO Push Client | `T1`, `T2` | `packages/paseo-pronto-bridge/server/push-dispatcher.ts`, hook wiring in `index.server.ts`, `test/push-dispatcher.test.ts` |
 | `[x]` | **T4** | 1 | `omp+gpt` | `ProntoKit` Multiplatform SwiftPM Core (Models, Client, SSE, Reachability, Full Offline Store, Intents) | `T0` | `apple/ProntoKit/` |
-| `[~]` | **T5** | 2 | `agy` | Multiplatform Xcode Project (`iOS 27.1+` + `macOS 27.1+` + `WidgetExtension`, Unsigned Local Dev Ready) | `T4` | `apple/PaseoPronto.xcodeproj/`, `apple/Config.xcconfig`, `apple/PaseoProntoApp/App/`, entitlements |
-| `[ ]` | **T6** | 2.5 | `agy` | iOS Live Activities, Dynamic Island, StandBy & Lock-Screen Intents *(Primary Surface)* | `T5` | `apple/PaseoProntoWidgets/LiveActivity/`, `apple/ProntoKit/Sources/ProntoIntents/` *(UI/error feedback refinement)* |
+| `[x]` | **T5** | 2 | `agy` | Multiplatform Xcode Project (`iOS 27.1+` + `macOS 27.1+` + `WidgetExtension`, Unsigned Local Dev Ready) | `T4` | `apple/PaseoPronto.xcodeproj/`, `apple/Config.xcconfig`, `apple/PaseoProntoApp/App/`, entitlements |
+| `[~]` | **T6** | 2.5 | `agy` | iOS Live Activities, Dynamic Island, StandBy & Lock-Screen Intents *(Primary Surface)* | `T5` | `apple/PaseoProntoWidgets/LiveActivity/`, `apple/ProntoKit/Sources/ProntoIntents/` *(UI/error feedback refinement)* |
 | `[ ]` | **T7** | 3 | `agy` | Interactive iOS + macOS Widgets & macOS `MenuBarExtra` Companion *(Primary Surface)* | `T6` | `apple/PaseoProntoWidgets/Widgets/`, `apple/PaseoProntoWidgets/PaseoProntoWidgetsBundle.swift`, `apple/PaseoProntoApp/MacMenuBar/` |
-| `[ ]` | **T8** | 2.5 | `agy` | Zero-Login Seed Setup, Auto-Discovery & Disconnected-Host Feedback UI | `T5` | `apple/PaseoProntoApp/Onboarding/`, `apple/PaseoProntoApp/Hosts/` |
+| `[~]` | **T8** | 2.5 | `agy` | Zero-Login Seed Setup, Auto-Discovery & Disconnected-Host Feedback UI | `T5` | `apple/PaseoProntoApp/Onboarding/`, `apple/PaseoProntoApp/Hosts/` |
 | `[ ]` | **T9** | 3 | `agy` | Spark-Inspired iPhone Duo & macOS Adaptive Shell + Lane Triage Feed | `T8` | `apple/PaseoProntoApp/DuoLayout/`, `apple/PaseoProntoApp/Feed/` |
 | `[ ]` | **T10** | 3.5 | `agy` | Better Paseo–Inspired Unfolded Task Details (Online + Offline Snapshot Mode) & Voice Composer | `T9` | `apple/PaseoProntoApp/TaskDetail/` |
 | `[ ]` | **T11** | 4 | `agy` + `omp+gpt` | End-to-End Integration, Offline Fault Injection, macOS App & iOS Simulator QA | `T3`, `T6`, `T7`, `T10` | Verification scripts, integration tests, walkthrough |
