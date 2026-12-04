@@ -3,13 +3,13 @@ import { createServer } from 'node:http';
 
 // A deterministic UI test host. It cannot reach Paseo, Tailscale, the Worker or APNs.
 const port = Number(process.argv[2] ?? 16789);
-if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Specify a loopback port between 1024 and 65535.');
-const baseUrl = `http://127.0.0.1:${port}`;
+if (!Number.isInteger(port) || (port !== 0 && (port < 1024 || port > 65535))) {
+  throw new Error('Specify a loopback port between 1024 and 65535, or 0 to choose a free port.');
+}
 const fixtures = new URL('../contracts/fixtures/', import.meta.url);
 const fixture = async name => JSON.parse(await readFile(new URL(`${name}.json`, fixtures), 'utf8'));
 const [health, hosts, feed, detail] = await Promise.all(['health', 'hosts', 'feed', 'task-detail'].map(fixture));
-hosts.selfHost.baseUrl = baseUrl;
-hosts.discoveredHosts = hosts.discoveredHosts.filter(host => host.baseUrl === baseUrl);
+hosts.discoveredHosts = [];
 const now = () => new Date().toISOString();
 const turnStartedAt = new Date(Date.now() - 150_000).toISOString();
 for (const task of [detail, feed.lanes.waiting[0]]) {
@@ -87,4 +87,8 @@ function stop() {
   server.close();
   server.closeAllConnections();
 }
-server.listen(port, '127.0.0.1', () => console.log(`Fixture host: ${baseUrl}`));
+server.listen(port, '127.0.0.1', () => {
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  hosts.selfHost.baseUrl = baseUrl;
+  console.log(`Fixture host: ${baseUrl}`);
+});
