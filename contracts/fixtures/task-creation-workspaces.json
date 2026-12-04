@@ -1,0 +1,7 @@
+{
+  "workspaces": [
+    { "id": "workspace+team&blue", "name": "Release", "projectName": "Storefront" },
+    { "id": "workspace-notes", "name": "Notes" }
+  ],
+  "models": []
+}

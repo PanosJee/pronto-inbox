@@ -91,6 +91,8 @@ const fixtures = {
   'task-detail.json': 'TaskDetail', 'do-host-event.json': 'PushHostEvent',
   'do-device-register.json': 'DeviceRegistration', 'activity-state.json': 'ActivityContentState',
   'cached-fleet.json': 'CachedFleetSnapshot', 'cached-task.json': 'CachedTaskDetail',
+  'task-creation-workspaces.json': 'TaskCreationOptions', 'task-creation-models.json': 'TaskCreationOptions',
+  'create-task-request.json': 'CreateTaskRequest', 'create-task-result.json': 'CreateTaskResult',
 };
 function valid(name, value) { assert.equal(validationError(defs[name], value), undefined); }
 
@@ -102,6 +104,18 @@ test('schema vocabulary and fixture coverage', () => {
 for (const [file, name] of Object.entries(fixtures)) {
   test(`${file} matches ${name}`, () => valid(name, json(`./fixtures/${file}`)));
 }
+test('new task creation rejects overrides, whitespace-only prompts, and non-UUID keys', () => {
+  const request = json('./fixtures/create-task-request.json');
+  for (const extra of ['cwd', 'env', 'modeId', 'toolPolicy', 'config']) {
+    assert.ok(validationError(defs.CreateTaskRequest, { ...request, [extra]: 'injected' }));
+  }
+  assert.ok(validationError(defs.CreateTaskRequest, { ...request, prompt: ' \t\n' }));
+  assert.ok(validationError(defs.CreateTaskRequest, { ...request, requestId: 'not-a-uuid' }));
+  assert.ok(validationError(defs.CreateTaskRequest, { ...request, requestId: `${request.requestId}\n` }));
+  const options = json('./fixtures/task-creation-workspaces.json');
+  options.workspaces[0].workspaceDirectory = '/private/checkout';
+  assert.ok(validationError(defs.TaskCreationOptions, options));
+});
 test('all SSE event kinds have monotonically increasing IDs', () => {
   const events = read('./fixtures/sse-events.ndjson').trimEnd().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(new Set(events.map(event => event.event)),

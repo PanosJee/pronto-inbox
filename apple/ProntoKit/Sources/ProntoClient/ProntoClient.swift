@@ -4,6 +4,8 @@ import ProntoModels
 public nonisolated enum ProntoClientError: LocalizedError, Sendable {
     case tailscaleUnavailable
     case hostUnreachable(hostId: String, underlying: any Error)
+    case paseoSetupRequired
+    case paseoOffline
     case httpError(status: Int, body: Data)
     case decodingError(underlying: any Error)
     case permissionAlreadyResolved
@@ -18,6 +20,8 @@ public nonisolated enum ProntoClientError: LocalizedError, Sendable {
         switch self {
         case .tailscaleUnavailable: "Network unavailable — check Tailscale."
         case let .hostUnreachable(hostId, _): "Host unreachable — check Tailscale or wake \(hostId)."
+        case .paseoSetupRequired: "Open Paseo on the host to connect the bridge."
+        case .paseoOffline: "The local Paseo daemon is unavailable."
         case let .httpError(status, _): "The bridge returned HTTP \(status)."
         case .decodingError: "The bridge returned invalid data."
         case .permissionAlreadyResolved: "This permission has already been resolved."
@@ -153,13 +157,13 @@ public nonisolated struct ProntoClient: Sendable {
         }
     }
 
-    private func get<Value: Decodable>(_ path: String...) async throws -> Value {
-        try await execute(request(path, timeout: timeout))
+    func get<Value: Decodable>(_ path: String..., query: [URLQueryItem] = []) async throws -> Value {
+        try await execute(request(path, query: query, timeout: timeout))
     }
 
-    private func post(
+    func post<Value: Decodable>(
         _ path: String..., body: some Encodable, isPermissionResponse: Bool = false
-    ) async throws -> MutationResult {
+    ) async throws -> Value {
         var request = try request(path, timeout: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -185,12 +189,24 @@ public nonisolated struct ProntoClient: Sendable {
         catch { throw ProntoClientError.decodingError(underlying: error) }
     }
 
-    private func request(_ path: [String], accept: String = "application/json", timeout: TimeInterval) throws -> URLRequest {
+    private func request(
+        _ path: [String], query: [URLQueryItem] = [], accept: String = "application/json", timeout: TimeInterval
+    ) throws -> URLRequest {
         // URLSession background tasks follow redirects regardless of their delegate.
         guard !isBackgroundSession else { throw ProntoClientError.backgroundSessionUnsupported }
         guard let components = URLComponents(url: baseURL, resolvingAgainstBaseURL: true), Self.isBridgeURL(components)
         else { throw ProntoClientError.invalidSeed }
-        let url = path.reduce(baseURL.absoluteURL.appendingPathComponent("v1")) { $0.appendingPathComponent($1) }
+        var url = path.reduce(baseURL.absoluteURL.appendingPathComponent("v1")) { $0.appendingPathComponent($1) }
+        if !query.isEmpty {
+            guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+                throw ProntoClientError.invalidSeed
+            }
+            components.queryItems = query
+            // The bridge parses form-style queries, where a bare plus means a space.
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            guard let queryURL = components.url else { throw ProntoClientError.invalidSeed }
+            url = queryURL
+        }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpShouldHandleCookies = false
         request.setValue(accept, forHTTPHeaderField: "Accept")

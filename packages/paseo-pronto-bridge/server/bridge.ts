@@ -12,6 +12,7 @@ import { createGitStatus } from './git.js';
 import { createBridgeHttp, HttpError } from './http.js';
 import { createProjector, parentKey, projectDetail, projectPermission, type Paseo } from './projector.js';
 import type { PushDispatcher } from './push-dispatcher.js';
+import { createTaskCreation } from './task-creation.js';
 
 type Settings = z.output<typeof bridgeSettings.schema>;
 type Composition = {
@@ -41,6 +42,11 @@ export function contribute(server: PluginServerContext, composition: Composition
   const projector = createProjector({ hostId, changed: (feed) => http?.publish('feed_patch', feed),
     failed: () => console.error('Pronto: a Paseo directory observation failed.') });
   const unavailable = () => new HttpError(503, 'paseo_unavailable', 'Pronto has not attached to the local Paseo SDK yet.');
+  const taskCreation = createTaskCreation(() => {
+    const paseo = projector.sdk();
+    if (!paseo) throw unavailable();
+    return paseo;
+  });
   const feed = () => {
     if (!projector.hasFeed()) throw unavailable();
     return projector.current().feed;
@@ -157,6 +163,7 @@ export function contribute(server: PluginServerContext, composition: Composition
           paseoVersion, ok: true, serverTime: new Date().toISOString() }; },
         hosts: () => ({ selfHost: selfHost(), discoveredHosts: peers.snapshot().peers.filter((peer) => peer.hostId !== hostId) }),
         feed,
+        taskCreation,
         async detail(id) {
           const { state, agent } = localAgent(id);
           const snapshot = state.entries.get(id)?.agent;

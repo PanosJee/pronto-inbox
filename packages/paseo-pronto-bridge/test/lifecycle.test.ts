@@ -41,7 +41,10 @@ it('starts health before SDK access, attaches on the authenticated RPC, then unb
     const cold = await fetch(`${base}/v1/feed`);
     expect(cold.status).toBe(503);
     expect(await cold.json()).toMatchObject({ error: 'paseo_unavailable' });
-    const list = async () => ({ subscription: { release,
+    const coldCreation = await fetch(`${base}/v1/task-creation`);
+    expect(coldCreation.status).toBe(503);
+    expect(await coldCreation.json()).toMatchObject({ error: 'paseo_unavailable' });
+    const list = async (options?: { subscribe?: unknown }) => ({ entries: [], pageInfo: { nextCursor: null }, subscription: options?.subscribe && { release,
       subscribe(observer: { snapshot(value: { entries: []; pageInfo: { nextCursor: null } }): void }) {
         observer.snapshot({ entries: [], pageInfo: { nextCursor: null } }); return unsubscribe;
       } } });
@@ -50,6 +53,9 @@ it('starts health before SDK access, attaches on the authenticated RPC, then unb
     const warm = await fetch(`${base}/v1/feed`);
     expect(warm.status).toBe(200);
     expect(await warm.json()).toMatchObject({ counts: { waiting: 0, running: 0, review: 0, done: 0, archived: 0 } });
+    const warmCreation = await fetch(`${base}/v1/task-creation`);
+    expect(warmCreation.status).toBe(200);
+    expect(await warmCreation.json()).toEqual({ workspaces: [], models: [] });
     notify?.({ status: 'ready', revision: '2', values: bridgeSettings.schema.parse({ bindPort: port, allowedTailnetLogins: [] }) });
     await vi.waitFor(async () => expect((await fetch(`${base}/v1/health`)).status).toBe(403));
   } finally {

@@ -28,3 +28,12 @@ export const taskAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('reply'), text: z.string().min(1) }),
 ]);
 export type TaskAction = z.infer<typeof taskAction>;
+
+export const taskCreationWorkspaceId = z.string().regex(/\S/);
+export const createTaskRequest = z.strictObject({
+  workspaceId: taskCreationWorkspaceId,
+  provider: z.string().regex(/\S/),
+  prompt: z.string().regex(/\S/),
+  requestId: z.string().length(36).regex(/^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/).toLowerCase(),
+});
+export type CreateTaskRequest = z.infer<typeof createTaskRequest>;
