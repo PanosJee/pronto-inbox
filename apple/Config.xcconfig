@@ -1,0 +1,47 @@
+// Paseo Pronto — Central Multiplatform Build Configuration
+// Shared across PaseoPronto, PaseoProntoWidgets-iOS, and PaseoProntoWidgets-macOS.
+// Add an optional gitignored `LocalSigning.xcconfig` alongside this file to supply
+// an Apple Developer Team ID, custom bundle prefix, or signed APNs + App Group entitlements:
+//
+//   DEVELOPMENT_TEAM = YOURTEAMID
+//   CODE_SIGN_STYLE[sdk=macosx*] = Automatic
+//   CODE_SIGN_IDENTITY[sdk=macosx*] = Apple Development
+//   REGISTER_APP_GROUPS = YES
+//   PRONTO_APP_IOS_ENTITLEMENTS = PaseoProntoApp/App/PaseoPronto.iOS.Signed.entitlements
+//   PRONTO_APP_MACOS_ENTITLEMENTS = PaseoProntoApp/App/PaseoPronto.macOS.Signed.entitlements
+//   PRONTO_WIDGET_MACOS_ENTITLEMENTS = PaseoProntoWidgets/PaseoProntoWidgets.macOS.Signed.entitlements
+
+PRONTO_BUNDLE_PREFIX = app.pronto.client
+PRONTO_WIDGET_BUNDLE_ID = $(PRONTO_BUNDLE_PREFIX).widgets
+PRONTO_APP_GROUP = group.app.pronto.client
+PRONTO_URL_SCHEME = pronto
+
+// Entitlement paths (defaulting to unsigned simulator + ad-hoc macOS without device provisioning).
+PRONTO_APP_IOS_ENTITLEMENTS = PaseoProntoApp/App/PaseoPronto.iOS.entitlements
+PRONTO_APP_MACOS_ENTITLEMENTS = PaseoProntoApp/App/PaseoPronto.macOS.entitlements
+PRONTO_WIDGET_IOS_ENTITLEMENTS = PaseoProntoWidgets/PaseoProntoWidgets.iOS.entitlements
+PRONTO_WIDGET_MACOS_ENTITLEMENTS = PaseoProntoWidgets/PaseoProntoWidgets.macOS.entitlements
+
+// Local development signing defaults (no Apple Developer Team ID required).
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_STYLE[sdk=macosx*] = Manual
+CODE_SIGN_IDENTITY[sdk=macosx*] = -
+CODE_SIGNING_REQUIRED[sdk=iphonesimulator*] = NO
+REGISTER_APP_GROUPS = NO
+
+// Deployment targets and Swift 6.4 strict concurrency defaults.
+IPHONEOS_DEPLOYMENT_TARGET = 27.1
+MACOSX_DEPLOYMENT_TARGET = 27.1
+SWIFT_VERSION = 6.0
+SWIFT_APPROACHABLE_CONCURRENCY = YES
+SWIFT_STRICT_CONCURRENCY = complete
+SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor
+SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES
+
+// Versioning.
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+// Optional local signing override (gitignored at repo root).
+#include? "LocalSigning.xcconfig"
