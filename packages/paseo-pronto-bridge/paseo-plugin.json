@@ -1,0 +1,4 @@
+{
+  "id": "paseo-pronto-bridge",
+  "requirements": { "paseo": ">=0.19.1" }
+}
