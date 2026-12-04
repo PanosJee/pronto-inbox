@@ -140,21 +140,31 @@ struct ProntoMenuBarView: View {
                     Text("Offline snapshot").font(.caption).foregroundStyle(.secondary)
                 } else if request.readOnly {
                     Text("Review in Pronto").font(.caption).foregroundStyle(.secondary)
-                } else if request.kind == .question {
-                    Text("Answer in Pronto").font(.caption).foregroundStyle(.secondary)
+                } else if request.hasMultipleAnswers || (request.kind == .question && request.binaryMode == nil) {
+                    Text(request.hasMultipleAnswers ? "Multiple answers required" : "Answer in Pronto")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
             if !triage.isOffline(request.id.host), !request.readOnly {
                 HStack(spacing: 6) {
-                    if request.kind != .question {
-                        Button("Allow") { Task { await triage.respondFromMenu(request.id, behavior: .allow) } }
+                    if case .binaryQuestion(_, let positive, let negative) = request.binaryMode {
+                        Button(positive) { Task { await triage.respondBinaryFromMenu(request.id, approve: true) } }
                             .buttonStyle(.borderedProminent)
                             .tint(RelayColors.primaryButtonFill)
+                        Button(negative, role: .destructive) { Task { await triage.respondBinaryFromMenu(request.id, approve: false) } }
+                            .buttonStyle(.bordered)
+                            .tint(RelayColors.danger)
+                    } else {
+                        if request.kind != .question {
+                            Button("Allow") { Task { await triage.respondFromMenu(request.id, behavior: .allow) } }
+                                .buttonStyle(.borderedProminent)
+                                .tint(RelayColors.primaryButtonFill)
+                        }
+                        Button("Deny", role: .destructive) { Task { await triage.respondFromMenu(request.id, behavior: .deny) } }
+                            .buttonStyle(.bordered)
+                            .tint(RelayColors.danger)
                     }
-                    Button("Deny", role: .destructive) { Task { await triage.respondFromMenu(request.id, behavior: .deny) } }
-                        .buttonStyle(.bordered)
-                        .tint(RelayColors.danger)
                 }
                 .disabled(triage.busy.contains(request.id))
             }

@@ -183,3 +183,61 @@ func wireDatesAcceptWholeAndFractionalSeconds(timestamp: String) throws {
         "action": "reply", "text": "Continue"
     ])
 }
+
+@Test func pendingPermissionClassifiesBinaryYesNoAndRejectsMultipleAnswers() {
+    let now = Date(timeIntervalSince1970: 1_796_000_000)
+
+    let diff = PendingPermission(
+        id: "p-diff", agentId: "t-1", hostId: "h-1", requestedAt: now, kind: .diff, summary: "Apply edit"
+    )
+    #expect(diff.binaryMode == .directApproval)
+    #expect(!diff.hasMultipleAnswers)
+    #expect(diff.binaryMode?.response(agentId: "t-1", approve: true) == PermissionResponse(agentId: "t-1", behavior: .allow))
+    #expect(diff.binaryMode?.response(agentId: "t-1", approve: false) == PermissionResponse(agentId: "t-1", behavior: .deny))
+
+    let yesNo = PendingPermission(
+        id: "p-yn", agentId: "t-2", hostId: "h-1", requestedAt: now, kind: .question, summary: "Deploy beta?",
+        questions: [Question(id: "q1", prompt: "Deploy beta?", options: ["No, skip", "Yes, deploy"], multiple: false)]
+    )
+    #expect(yesNo.binaryMode == .binaryQuestion(questionId: "q1", positiveOption: "Yes, deploy", negativeOption: "No, skip"))
+    #expect(!yesNo.hasMultipleAnswers)
+    #expect(yesNo.binaryMode?.positiveLabel == "Yes, deploy")
+    #expect(yesNo.binaryMode?.negativeLabel == "No, skip")
+    #expect(yesNo.binaryMode?.response(agentId: "t-2", approve: true) == PermissionResponse(agentId: "t-2", behavior: .allow, answers: ["q1": ["Yes, deploy"]]))
+    #expect(yesNo.binaryMode?.response(agentId: "t-2", approve: false) == PermissionResponse(agentId: "t-2", behavior: .allow, answers: ["q1": ["No, skip"]]))
+
+    let multiSelect = PendingPermission(
+        id: "p-multi", agentId: "t-3", hostId: "h-1", requestedAt: now, kind: .question, summary: "Targets",
+        questions: [Question(id: "q1", prompt: "Targets", options: ["Yes", "No"], multiple: true)]
+    )
+    #expect(multiSelect.binaryMode == nil)
+    #expect(multiSelect.hasMultipleAnswers)
+
+    let multiQuestion = PendingPermission(
+        id: "p-q2", agentId: "t-4", hostId: "h-1", requestedAt: now, kind: .question, summary: "Two steps",
+        questions: [
+            Question(id: "q1", prompt: "First?", options: ["Yes", "No"], multiple: false),
+            Question(id: "q2", prompt: "Second?", options: ["Yes", "No"], multiple: false),
+        ]
+    )
+    #expect(multiQuestion.binaryMode == nil)
+    #expect(multiQuestion.hasMultipleAnswers)
+
+    let threeOptions = PendingPermission(
+        id: "p-three", agentId: "t-5", hostId: "h-1", requestedAt: now, kind: .question, summary: "Pick one",
+        questions: [Question(id: "q1", prompt: "Pick", options: ["Yes", "No", "Maybe"], multiple: false)]
+    )
+    #expect(threeOptions.binaryMode == nil)
+
+    let nonBinaryTwo = PendingPermission(
+        id: "p-env", agentId: "t-6", hostId: "h-1", requestedAt: now, kind: .question, summary: "Environment",
+        questions: [Question(id: "q1", prompt: "Where?", options: ["Staging", "Production"], multiple: false)]
+    )
+    #expect(nonBinaryTwo.binaryMode == nil)
+
+    let freeText = PendingPermission(
+        id: "p-free", agentId: "t-7", hostId: "h-1", requestedAt: now, kind: .question, summary: "Notes",
+        questions: [Question(id: "q1", prompt: "Enter tag", options: [], multiple: false)]
+    )
+    #expect(freeText.binaryMode == nil)
+}

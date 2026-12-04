@@ -37,20 +37,20 @@ final class ProntoMacNotificationDelegate: NSObject, NSApplicationDelegate, UNUs
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         // Read the system callback on its own executor; only carry the typed route and action into the app.
-        let action: ProntoMacApprovalNotifications.Action? =
+        let action: ProntoPermissionNotificationCatalog.Action? =
             response.actionIdentifier == UNNotificationDefaultActionIdentifier ? .open : .init(rawValue: response.actionIdentifier)
         guard let action, let rawURL = response.notification.request.content.userInfo["permissionRoute"] as? String,
-              ProntoMacApprovalNotifications.permissionCategories.contains(response.notification.request.content.categoryIdentifier),
+              ProntoPermissionNotificationCatalog.permissionCategories.contains(response.notification.request.content.categoryIdentifier),
               response.notification.request.identifier == rawURL else { return }
         await handle(action, route: rawURL)
     }
 
-    private func handle(_ action: ProntoMacApprovalNotifications.Action, route: String) async {
+    private func handle(_ action: ProntoPermissionNotificationCatalog.Action, route: String) async {
         guard let url = URL(string: route),
               case .permission(let host, let task, let permission) = ProntoRoute(url: url) else { return }
         let id = ProntoMacTriage.Request.ID(host: host, task: task, permission: permission)
         switch action {
-        case .open:
+        case .open, .openAnswer:
             do {
                 _ = try await NSWorkspace.shared.open([id.route.url], withApplicationAt: Bundle.main.bundleURL, configuration: .init())
             } catch {
@@ -62,22 +62,18 @@ final class ProntoMacNotificationDelegate: NSObject, NSApplicationDelegate, UNUs
             } catch {
                 await notifications.reportUnconfirmedDecision()
             }
+        case .yes, .no:
+            do {
+                try await triage.respondBinary(id, approve: action == .yes)
+            } catch {
+                await notifications.reportUnconfirmedDecision()
+            }
         }
     }
 }
 
 @Observable
 final class ProntoMacApprovalNotifications {
-    nonisolated enum Action: String {
-        case approve = "pronto.permission.approve"
-        case deny = "pronto.permission.deny"
-        case open
-    }
-
-    nonisolated private static let approvalCategory = "pronto.permission"
-    nonisolated private static let questionCategory = "pronto.permission.question"
-    nonisolated private static let reviewCategory = "pronto.permission.review"
-    nonisolated static let permissionCategories: Set<String> = [approvalCategory, questionCategory, reviewCategory]
     private static let postedKey = "pronto.mac-approval-notifications.posted"
 
     private let center = UNUserNotificationCenter.current()
@@ -86,13 +82,7 @@ final class ProntoMacApprovalNotifications {
     private(set) var authorizationFailed = false
 
     func registerCategories() {
-        let approve = UNNotificationAction(identifier: Action.approve.rawValue, title: String(localized: "Approve"), options: .authenticationRequired)
-        let deny = UNNotificationAction(identifier: Action.deny.rawValue, title: String(localized: "Deny"), options: [.authenticationRequired, .destructive])
-        center.setNotificationCategories([
-            UNNotificationCategory(identifier: Self.approvalCategory, actions: [approve, deny], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: Self.questionCategory, actions: [deny], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: Self.reviewCategory, actions: [], intentIdentifiers: [], options: [])
-        ])
+        center.setNotificationCategories(ProntoPermissionNotificationCatalog.makeCategories())
     }
 
     func updateAuthorization() async {
@@ -147,10 +137,20 @@ final class ProntoMacApprovalNotifications {
 
     private func notify(_ request: ProntoMacTriage.Request) async -> Bool {
         // Never put task titles, hostnames, commands, diffs, questions or prompts in Notification Center.
+        let copy = ProntoPermissionNotificationCatalog.zeroPIIContent(
+            readOnly: request.readOnly,
+            kind: request.kind,
+            binaryMode: request.binaryMode,
+            hasMultipleAnswers: request.hasMultipleAnswers
+        )
         let content = UNMutableNotificationContent()
-        content.title = String(localized: "Paseo permission requested")
-        content.body = String(localized: "Open Pronto to review the request.")
-        content.categoryIdentifier = request.readOnly ? Self.reviewCategory : (request.kind == .question ? Self.questionCategory : Self.approvalCategory)
+        content.title = copy.title
+        content.body = copy.body
+        content.categoryIdentifier = ProntoPermissionNotificationCatalog.categoryIdentifier(
+            readOnly: request.readOnly,
+            kind: request.kind,
+            binaryMode: request.binaryMode
+        )
         let route = request.id.notificationID
         content.userInfo = ["permissionRoute": route]
         do {

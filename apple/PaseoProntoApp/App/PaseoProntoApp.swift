@@ -45,5 +45,12 @@ struct PaseoProntoApp: App {
                     await services.reloadFromCache()
                 }
             }
+            #if os(iOS)
+            .onChange(of: ProntoNotificationState.shared.pendingRouteURL, initial: true) { _, url in
+                guard let url else { return }
+                ProntoNotificationState.shared.pendingRouteURL = nil
+                services.handleOpenURL(url)
+            }
+            #endif
     }
 }

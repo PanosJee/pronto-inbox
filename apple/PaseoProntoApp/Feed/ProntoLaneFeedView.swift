@@ -261,12 +261,18 @@ public struct ProntoLaneFeedView: View {
         .onTapGesture {
             onSelectTask(item.key)
         }
-        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+        .swipeActions(
+            edge: .leading,
+            allowsFullSwipe: item.pendingPermission?.binaryMode != nil && !item.isHostOffline
+        ) {
             if canMutate {
                 leadingSwipeActions(for: item)
             }
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        .swipeActions(
+            edge: .trailing,
+            allowsFullSwipe: item.pendingPermission?.binaryMode != nil && !item.isHostOffline
+        ) {
             if canMutate {
                 trailingSwipeActions(for: item)
             }
@@ -279,7 +285,24 @@ public struct ProntoLaneFeedView: View {
     @ViewBuilder
     private func leadingSwipeActions(for item: ProntoFeedItem) -> some View {
         if let permission = item.pendingPermission {
-            if actionController.requiresStructuredAnswers(permission) {
+            if let mode = permission.binaryMode {
+                Button {
+                    Task {
+                        await actionController.respondBinary(
+                            taskKey: item.key,
+                            task: item.task,
+                            hostName: item.hostName,
+                            isHostOffline: item.isHostOffline,
+                            permission: permission,
+                            approve: true,
+                            services: services
+                        )
+                    }
+                } label: {
+                    Label(mode.positiveLabel, systemImage: "checkmark")
+                }
+                .tint(RelayColors.review)
+            } else if actionController.requiresStructuredAnswers(permission) {
                 Button {
                     actionController.openQuestionSheet(
                         for: item.key,
@@ -292,22 +315,6 @@ public struct ProntoLaneFeedView: View {
                     Label("Answer", systemImage: "list.bullet.clipboard")
                 }
                 .tint(.accentColor)
-            } else {
-                Button {
-                    Task {
-                        await actionController.approvePermission(
-                            taskKey: item.key,
-                            task: item.task,
-                            hostName: item.hostName,
-                            isHostOffline: item.isHostOffline,
-                            permission: permission,
-                            services: services
-                        )
-                    }
-                } label: {
-                    Label("Allow", systemImage: "checkmark")
-                }
-                .tint(RelayColors.review)
             }
         } else if item.task.lane == .review || item.task.lane == .done {
             Button {
@@ -332,17 +339,35 @@ public struct ProntoLaneFeedView: View {
     @ViewBuilder
     private func trailingSwipeActions(for item: ProntoFeedItem) -> some View {
         if let permission = item.pendingPermission {
-            Button(role: .destructive) {
-                Task {
-                    await actionController.denyPermission(
-                        taskKey: item.key,
-                        task: item.task,
-                        permission: permission,
-                        services: services
-                    )
+            if let mode = permission.binaryMode {
+                Button(role: .destructive) {
+                    Task {
+                        await actionController.respondBinary(
+                            taskKey: item.key,
+                            task: item.task,
+                            hostName: item.hostName,
+                            isHostOffline: item.isHostOffline,
+                            permission: permission,
+                            approve: false,
+                            services: services
+                        )
+                    }
+                } label: {
+                    Label(mode.negativeLabel, systemImage: "xmark")
                 }
-            } label: {
-                Label("Deny", systemImage: "xmark")
+            } else {
+                Button(role: .destructive) {
+                    Task {
+                        await actionController.denyPermission(
+                            taskKey: item.key,
+                            task: item.task,
+                            permission: permission,
+                            services: services
+                        )
+                    }
+                } label: {
+                    Label("Deny", systemImage: "xmark")
+                }
             }
         } else if item.task.lane == .running || item.task.status == .running {
             Button(role: .destructive) {

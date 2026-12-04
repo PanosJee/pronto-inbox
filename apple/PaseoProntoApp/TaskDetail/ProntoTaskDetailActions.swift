@@ -62,45 +62,78 @@ struct ProntoTaskPermissionControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if requiresAnswers, questions.isEmpty {
-                Text("This request has no answer form. It can only be denied here.")
-                    .font(.footnote)
-                    .foregroundStyle(RelayColors.inkSecondary)
-            }
-            ForEach(questions) { question in
-                VStack(alignment: .leading, spacing: 6) {
+            if let binaryMode = permission.binaryMode, case .binaryQuestion(_, let positive, let negative) = binaryMode {
+                ForEach(questions) { question in
                     ProntoDetailMarkdown(source: question.prompt, isSelectable: false)
-                    if question.options.isEmpty {
-                        let answer = Binding(
-                            get: { state.textAnswers[question.id] ?? "" },
-                            set: { state.textAnswers[question.id] = $0 }
-                        )
-                        TextField("Answer", text: answer, axis: .vertical)
-                            .textFieldStyle(.plain)
-                            .padding(11)
-                            .frame(minHeight: 44)
-                            .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(RelayColors.hairline, lineWidth: 1)
-                                    .allowsHitTesting(false)
+                }
+                .disabled(disabled)
+
+                HStack(spacing: 10) {
+                    Button {
+                        respondBinary(approve: true)
+                    } label: {
+                        Label(positive, systemImage: "checkmark")
+                    }
+                    .buttonStyle(RelayPrimaryButtonStyle(compact: false))
+                    .accessibilityIdentifier("pronto.detail.allow")
+
+                    Button(role: .destructive) {
+                        respondBinary(approve: false)
+                    } label: {
+                        Label(negative, systemImage: "xmark")
+                    }
+                    .buttonStyle(RelayDestructiveButtonStyle(compact: false))
+                    .accessibilityIdentifier("pronto.detail.deny")
+                }
+                .disabled(disabled)
+
+                if !disabled {
+                    Text("← Swipe left: \(negative)  ·  Swipe right: \(positive) →")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(RelayColors.inkSecondary)
+                        .accessibilityHidden(true)
+                }
+            } else {
+                if requiresAnswers, questions.isEmpty {
+                    Text("This request has no answer form. It can only be denied here.")
+                        .font(.footnote)
+                        .foregroundStyle(RelayColors.inkSecondary)
+                }
+                ForEach(questions) { question in
+                    VStack(alignment: .leading, spacing: 6) {
+                        ProntoDetailMarkdown(source: question.prompt, isSelectable: false)
+                        if question.options.isEmpty {
+                            let answer = Binding(
+                                get: { state.textAnswers[question.id] ?? "" },
+                                set: { state.textAnswers[question.id] = $0 }
+                            )
+                            TextField("Answer", text: answer, axis: .vertical)
+                                .textFieldStyle(.plain)
+                                .padding(11)
+                                .frame(minHeight: 44)
+                                .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                        .allowsHitTesting(false)
+                                }
+                        } else {
+                            Text(question.multiple ? "Select one or more" : "Select one")
+                                .font(.caption)
+                                .foregroundStyle(RelayColors.inkSecondary)
+                            ForEach(question.options, id: \.self) { option in
+                                optionButton(option, question: question)
                             }
-                    } else {
-                        Text(question.multiple ? "Select one or more" : "Select one")
-                            .font(.caption)
-                            .foregroundStyle(RelayColors.inkSecondary)
-                        ForEach(question.options, id: \.self) { option in
-                            optionButton(option, question: question)
                         }
                     }
+                    .disabled(disabled)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { buttons }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 8) { buttons }
                 }
                 .disabled(disabled)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { buttons }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 8) { buttons }
-            }
-            .disabled(disabled)
         }
         .onChange(of: permission.id, initial: true) { _, id in state.selectQuestion(id) }
     }
@@ -167,6 +200,26 @@ struct ProntoTaskPermissionControls: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func respondBinary(approve: Bool) {
+        Task {
+            guard state.canSend(in: context, services: services), !isBusy,
+                  state.permission(in: context)?.id == permission.id,
+                  let task = state.summary(in: context) else { return }
+            if await controller.respondBinary(
+                taskKey: state.key,
+                task: task,
+                hostName: context.hostName,
+                isHostOffline: false,
+                permission: permission,
+                approve: approve,
+                services: services
+            ) {
+                state.selectQuestion(nil)
+                state.recordResolution(permission.id, services: services)
+            }
+        }
     }
 
     private func respond(allow: Bool) {

@@ -151,6 +151,58 @@ public final class ProntoTaskActionController {
     }
 
     @discardableResult
+    public func respondBinary(
+        taskKey: ProntoTaskKey,
+        task: TaskSummary,
+        hostName: String,
+        isHostOffline: Bool,
+        permission: PendingPermission,
+        approve: Bool,
+        services: ProntoAppServices
+    ) async -> Bool {
+        guard let mode = permission.binaryMode else {
+            openQuestionSheet(
+                for: taskKey,
+                task: task,
+                hostName: hostName,
+                isHostOffline: isHostOffline,
+                permission: permission
+            )
+            return false
+        }
+
+        guard canMutate(task) else {
+            feedbackByTask[taskKey] = ProntoTaskFeedback(
+                message: IntentActionError.readOnlyTask.localizedDescription
+            )
+            lastHapticCue = ProntoHapticCue(kind: .warning)
+            return false
+        }
+        guard pendingActionByTask[taskKey] == nil else { return false }
+
+        pendingActionByTask[taskKey] = approve ? .approving : .denying
+        feedbackByTask.removeValue(forKey: taskKey)
+        defer { pendingActionByTask.removeValue(forKey: taskKey) }
+
+        do {
+            let response = mode.response(agentId: task.id, approve: approve)
+            try await services.respondToPermission(
+                hostId: taskKey.hostId,
+                taskId: taskKey.taskId,
+                permissionId: permission.id,
+                response: response
+            )
+            feedbackByTask.removeValue(forKey: taskKey)
+            lastHapticCue = ProntoHapticCue(kind: approve ? .success : .warning)
+            return true
+        } catch {
+            feedbackByTask[taskKey] = ProntoTaskFeedback(message: error.localizedDescription)
+            lastHapticCue = ProntoHapticCue(kind: .error)
+            return false
+        }
+    }
+
+    @discardableResult
     public func approvePermission(
         taskKey: ProntoTaskKey,
         task: TaskSummary,

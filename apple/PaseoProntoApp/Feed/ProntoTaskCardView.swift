@@ -388,62 +388,110 @@ public struct ProntoTaskCardView: View {
 
     @ViewBuilder
     private func permissionActionButtons(_ permission: PendingPermission) -> some View {
-        let needsAnswers = actionController.requiresStructuredAnswers(permission)
-
-        Button {
-            if needsAnswers {
-                actionController.openQuestionSheet(
-                    for: item.key,
-                    task: task,
-                    hostName: item.hostName,
-                    isHostOffline: item.isHostOffline,
-                    permission: permission
-                )
-            } else {
+        if let mode = permission.binaryMode {
+            Button {
                 Task {
-                    await actionController.approvePermission(
+                    await actionController.respondBinary(
                         taskKey: item.key,
                         task: task,
                         hostName: item.hostName,
                         isHostOffline: item.isHostOffline,
                         permission: permission,
+                        approve: true,
                         services: services
                     )
                 }
+            } label: {
+                Label(mode.positiveLabel, systemImage: "checkmark")
             }
-        } label: {
-            Label(
-                needsAnswers ? "View questions" : "Allow",
-                systemImage: needsAnswers ? "list.bullet.clipboard" : "checkmark"
+            .buttonStyle(RelayPrimaryButtonStyle(compact: true))
+            .accessibilityHint(
+                item.isHostOffline
+                    ? "Host offline; tapping reports unreachable host."
+                    : "Responds \(mode.positiveLabel) to this request."
             )
-        }
-        .buttonStyle(RelayPrimaryButtonStyle(compact: true))
-        .accessibilityHint(
-            item.isHostOffline
-                ? "Host offline; tapping reports unreachable host."
-                : (needsAnswers ? "Opens structured questions required before approving." : "Approves this permission request.")
-        )
-        .accessibilityIdentifier("pronto.feed.action.allow.\(item.key.taskId)")
+            .accessibilityIdentifier("pronto.feed.action.allow.\(item.key.taskId)")
 
-        Button(role: .destructive) {
-            Task {
-                await actionController.denyPermission(
-                    taskKey: item.key,
-                    task: task,
-                    permission: permission,
-                    services: services
+            Button(role: .destructive) {
+                Task {
+                    await actionController.respondBinary(
+                        taskKey: item.key,
+                        task: task,
+                        hostName: item.hostName,
+                        isHostOffline: item.isHostOffline,
+                        permission: permission,
+                        approve: false,
+                        services: services
+                    )
+                }
+            } label: {
+                Label(mode.negativeLabel, systemImage: "xmark")
+            }
+            .buttonStyle(RelayDestructiveButtonStyle(compact: true))
+            .accessibilityHint(
+                item.isHostOffline
+                    ? "Host offline; tapping reports unreachable host."
+                    : "Responds \(mode.negativeLabel) to this request."
+            )
+            .accessibilityIdentifier("pronto.feed.action.deny.\(item.key.taskId)")
+        } else {
+            let needsAnswers = actionController.requiresStructuredAnswers(permission)
+
+            Button {
+                if needsAnswers {
+                    actionController.openQuestionSheet(
+                        for: item.key,
+                        task: task,
+                        hostName: item.hostName,
+                        isHostOffline: item.isHostOffline,
+                        permission: permission
+                    )
+                } else {
+                    Task {
+                        await actionController.approvePermission(
+                            taskKey: item.key,
+                            task: task,
+                            hostName: item.hostName,
+                            isHostOffline: item.isHostOffline,
+                            permission: permission,
+                            services: services
+                        )
+                    }
+                }
+            } label: {
+                Label(
+                    needsAnswers ? "View questions" : "Allow",
+                    systemImage: needsAnswers ? "list.bullet.clipboard" : "checkmark"
                 )
             }
-        } label: {
-            Label("Deny", systemImage: "xmark")
+            .buttonStyle(RelayPrimaryButtonStyle(compact: true))
+            .accessibilityHint(
+                item.isHostOffline
+                    ? "Host offline; tapping reports unreachable host."
+                    : (needsAnswers ? "Opens structured questions required before approving." : "Approves this permission request.")
+            )
+            .accessibilityIdentifier("pronto.feed.action.allow.\(item.key.taskId)")
+
+            Button(role: .destructive) {
+                Task {
+                    await actionController.denyPermission(
+                        taskKey: item.key,
+                        task: task,
+                        permission: permission,
+                        services: services
+                    )
+                }
+            } label: {
+                Label("Deny", systemImage: "xmark")
+            }
+            .buttonStyle(RelayDestructiveButtonStyle(compact: true))
+            .accessibilityHint(
+                item.isHostOffline
+                    ? "Host offline; tapping reports unreachable host."
+                    : "Denies this permission request."
+            )
+            .accessibilityIdentifier("pronto.feed.action.deny.\(item.key.taskId)")
         }
-        .buttonStyle(RelayDestructiveButtonStyle(compact: true))
-        .accessibilityHint(
-            item.isHostOffline
-                ? "Host offline; tapping reports unreachable host."
-                : "Denies this permission request."
-        )
-        .accessibilityIdentifier("pronto.feed.action.deny.\(item.key.taskId)")
     }
 
     private var stopButton: some View {

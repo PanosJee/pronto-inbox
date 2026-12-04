@@ -29,6 +29,95 @@ public struct PendingPermission: Codable, Equatable, Identifiable, Sendable {
         self.diff = diff
         self.questions = questions
     }
+
+    public enum BinaryPermissionMode: Equatable, Sendable {
+        case directApproval
+        case binaryQuestion(questionId: String, positiveOption: String, negativeOption: String)
+
+        public var positiveLabel: String {
+            switch self {
+            case .directApproval: "Allow"
+            case .binaryQuestion(_, let positiveOption, _): positiveOption
+            }
+        }
+
+        public var negativeLabel: String {
+            switch self {
+            case .directApproval: "Deny"
+            case .binaryQuestion(_, _, let negativeOption): negativeOption
+            }
+        }
+
+        public func response(agentId: String, approve: Bool) -> PermissionResponse {
+            switch self {
+            case .directApproval:
+                PermissionResponse(agentId: agentId, behavior: approve ? .allow : .deny)
+            case .binaryQuestion(let questionId, let positiveOption, let negativeOption):
+                PermissionResponse(
+                    agentId: agentId,
+                    behavior: .allow,
+                    answers: [questionId: [approve ? positiveOption : negativeOption]]
+                )
+            }
+        }
+    }
+
+    public var hasMultipleAnswers: Bool {
+        guard let questions, !questions.isEmpty else { return false }
+        return questions.count > 1 || questions.contains(where: \.multiple)
+    }
+
+    public var binaryMode: BinaryPermissionMode? {
+        guard let questions, !questions.isEmpty else {
+            return kind == .question ? nil : .directApproval
+        }
+        guard questions.count == 1,
+              let question = questions.first,
+              !question.multiple,
+              question.options.count == 2 else {
+            return nil
+        }
+
+        var positive: String?
+        var negative: String?
+        for option in question.options {
+            switch Self.classifyBinaryOption(option) {
+            case true?:
+                guard positive == nil else { return nil }
+                positive = option
+            case false?:
+                guard negative == nil else { return nil }
+                negative = option
+            case nil:
+                return nil
+            }
+        }
+        guard let positive, let negative else { return nil }
+        return .binaryQuestion(questionId: question.id, positiveOption: positive, negativeOption: negative)
+    }
+
+    private static func classifyBinaryOption(_ option: String) -> Bool? {
+        let normalized = option
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: #"[.!?:;]+$"#, with: "", options: .regularExpression)
+        guard !normalized.isEmpty else { return nil }
+
+        let positives = ["yes", "y", "allow", "approve", "accept", "confirm", "continue", "proceed", "ok", "true"]
+        let negatives = ["no", "n", "deny", "reject", "decline", "cancel", "stop", "false"]
+        let leadingPositive = ["yes", "allow", "approve", "accept", "confirm", "continue", "proceed"]
+        let leadingNegative = ["no", "deny", "reject", "decline", "cancel", "stop"]
+
+        if positives.contains(normalized) { return true }
+        if negatives.contains(normalized) { return false }
+        if leadingPositive.contains(where: { normalized.hasPrefix("\($0) ") || normalized.hasPrefix("\($0),") }) {
+            return true
+        }
+        if leadingNegative.contains(where: { normalized.hasPrefix("\($0) ") || normalized.hasPrefix("\($0),") }) {
+            return false
+        }
+        return nil
+    }
 }
 
 public struct Question: Codable, Equatable, Identifiable, Sendable {

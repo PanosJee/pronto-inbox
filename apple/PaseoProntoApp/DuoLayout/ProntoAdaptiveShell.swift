@@ -42,6 +42,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     #if os(iOS)
     @State private var foldGeometry = DuoFoldGeometry.flat
     @State private var containerWidth: CGFloat = 0
+    @State private var containerHeight: CGFloat = 0
     #endif
 
     public init(
@@ -50,6 +51,37 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     ) {
         self.detailProvider = detailProvider
         self.onAddHost = onAddHost
+    }
+
+    private var isDuoCoverFormFactor: Bool {
+        #if os(iOS)
+        return !foldGeometry.isFoldedActive
+            && isCompactWidth
+            && containerWidth > 0
+            && containerHeight > 0
+            && containerWidth < containerHeight
+            && containerWidth <= 520
+            && (containerWidth / containerHeight) >= 0.57
+            && containerHeight <= 740
+        #else
+        return false
+        #endif
+    }
+
+    private var isFoldedQueueExperience: Bool {
+        #if os(iOS)
+        return foldGeometry.isFoldedActive || isDuoCoverFormFactor
+        #else
+        return false
+        #endif
+    }
+
+    private var focusedFoldedItem: ProntoFeedItem? {
+        if let selectedKey = services.selectedTaskKey,
+           let matched = currentLaneItems.first(where: { $0.key == selectedKey }) {
+            return matched
+        }
+        return currentLaneItems.first
     }
 
     private var isCompactWidth: Bool {
@@ -92,12 +124,30 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                     foldGeometry = next
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.width
-            } action: { _, nextWidth in
-                if abs(containerWidth - nextWidth) > 4 {
-                    containerWidth = nextWidth
+            .onChange(of: foldGeometry) { _, _ in
+                syncActiveFoldSelectionIfNeeded()
+            }
+            .onGeometryChange(for: CGSize.self) { proxy in
+                CGSize(
+                    width: proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing,
+                    height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                )
+            } action: { _, nextSize in
+                if abs(containerWidth - nextSize.width) > 4 {
+                    containerWidth = nextSize.width
                 }
+                if abs(containerHeight - nextSize.height) > 4 {
+                    containerHeight = nextSize.height
+                }
+            }
+            .onChange(of: currentLaneItems.map(\.key)) { oldKeys, newKeys in
+                if isFoldedQueueExperience,
+                   let selectedKey = services.selectedTaskKey,
+                   oldKeys.contains(selectedKey),
+                   !newKeys.contains(selectedKey) {
+                    services.selectedTaskKey = isDuoCoverFormFactor ? nil : newKeys.first
+                }
+                syncActiveFoldSelectionIfNeeded()
             }
             .sensoryFeedback(trigger: actionController.lastHapticCue) { _, cue in
                 switch cue?.kind {
@@ -169,11 +219,17 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                 if !isCompactWidth {
                     ensureRegularSelectionIfAvailable()
                 }
+                #if os(iOS)
+                syncActiveFoldSelectionIfNeeded()
+                #endif
             }
             .onChange(of: services.selectedHostId) { _, _ in
                 if !isCompactWidth {
                     ensureRegularSelectionIfAvailable()
                 }
+                #if os(iOS)
+                syncActiveFoldSelectionIfNeeded()
+                #endif
             }
             .onChange(of: services.feeds, initial: true) { _, _ in
                 autoFocusInitialNonEmptyLaneIfNeeded()
@@ -245,6 +301,28 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                 }
             }
             .navigationSplitViewStyle(.balanced)
+        } else if isDuoCoverFormFactor {
+            NavigationStack {
+                ProntoFoldedTriageDeck(
+                    item: focusedFoldedItem,
+                    queueCount: currentLaneItems.count,
+                    actionController: actionController,
+                    showsLaneTabs: true,
+                    showsInspectButton: true,
+                    onSelectTask: { key in
+                        selectTask(key)
+                    },
+                    onShowHosts: {
+                        presentedSheet = .hosts
+                    }
+                )
+                .navigationDestination(item: Binding(
+                    get: { services.selectedTaskKey },
+                    set: { services.selectedTaskKey = $0 }
+                )) { selectedKey in
+                    detailColumnContent(presentation: .full)
+                }
+            }
         } else {
             NavigationSplitView(
                 columnVisibility: $columnVisibility,
@@ -280,15 +358,20 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     /// fold region is present on iPhone Duo (never nested inside `NavigationSplitView`, `List`, or `ScrollView`).
     @ViewBuilder
     private func foldedArrangementShell(divisionAxis: DuoDivisionAxis) -> some View {
+        let focusedItem = focusedFoldedItem
+        let focusedKey = focusedItem?.key
+
         switch divisionAxis {
         case .vertical:
             ArrangementView {
                 NavigationStack {
-                    ProntoLaneFeedView(
+                    ProntoFoldedTriageDeck(
+                        item: focusedItem,
+                        queueCount: currentLaneItems.count,
                         actionController: actionController,
                         showsLaneTabs: true,
-                        allowsHorizontalLaneSwipe: false,
-                        showsSidebarFallbackChrome: true,
+                        showsInspectButton: false,
+                        showsDetailInlineHint: false,
                         onSelectTask: { key in
                             selectTask(key)
                         },
@@ -299,57 +382,59 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                 }
             } secondary: {
                 NavigationStack {
-                    detailColumnContent(presentation: .full)
+                    if let focusedKey {
+                        detailProvider.makeFullDetail(
+                            context: makeSelectionContext(for: focusedKey, presentation: .full),
+                            actionController: actionController
+                        )
+                    } else {
+                        detailColumnContent(presentation: .full)
+                    }
                 }
             }
             .arrangementViewStyle(.split.axes(.horizontal))
 
         case .horizontal:
-            if let selectedKey = services.selectedTaskKey {
-                let primaryContext = makeSelectionContext(for: selectedKey, presentation: .foldedPrimary)
-                let secondaryContext = makeSelectionContext(for: selectedKey, presentation: .foldedSecondary)
-                ArrangementView {
-                    NavigationStack {
+            ArrangementView {
+                NavigationStack {
+                    if let focusedKey {
                         detailProvider.makeFoldedPrimaryDetail(
-                            context: primaryContext,
+                            context: makeSelectionContext(for: focusedKey, presentation: .foldedPrimary),
                             actionController: actionController
                         )
+                    } else {
+                        foldedOverviewPrimaryPane
                     }
-                    .accessibilitySortPriority(2)
-                } secondary: {
+                }
+                .accessibilitySortPriority(2)
+            } secondary: {
+                if let focusedKey {
                     detailProvider.makeFoldedSecondaryControls(
-                        context: secondaryContext,
+                        context: makeSelectionContext(for: focusedKey, presentation: .foldedSecondary),
                         actionController: actionController
                     )
                     .accessibilitySortPriority(1)
-                }
-                .arrangementViewStyle(.split.axes(.vertical))
-            } else {
-                ArrangementView {
-                    NavigationStack {
-                        foldedOverviewPrimaryPane
-                    }
-                    .accessibilitySortPriority(2)
-                } secondary: {
-                    NavigationStack {
-                        ProntoLaneFeedView(
-                            actionController: actionController,
-                            showsLaneTabs: true,
-                            allowsHorizontalLaneSwipe: false,
-                            showsSidebarFallbackChrome: true,
-                            onSelectTask: { key in
-                                selectTask(key)
-                            },
-                            onShowHosts: {
-                                presentedSheet = .hosts
-                            }
-                        )
-                    }
+                } else {
+                    ProntoFoldedEmptySecondaryPane(
+                        onShowHosts: {
+                            presentedSheet = .hosts
+                        }
+                    )
                     .accessibilitySortPriority(1)
                 }
-                .arrangementViewStyle(.split.axes(.vertical))
             }
+            .arrangementViewStyle(.split.axes(.vertical))
         }
+    }
+
+    private func syncActiveFoldSelectionIfNeeded() {
+        guard foldGeometry.isFoldedActive else { return }
+        let items = currentLaneItems
+        if let selectedKey = services.selectedTaskKey,
+           items.contains(where: { $0.key == selectedKey }) {
+            return
+        }
+        services.selectedTaskKey = items.first?.key
     }
 
     private var foldedOverviewPrimaryPane: some View {

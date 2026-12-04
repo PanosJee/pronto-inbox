@@ -158,21 +158,91 @@ private struct ProntoTaskInspector: View {
         }
     }
 
+    private var foldedQueueLane: TaskSummary.Lane {
+        ProntoFeedLane.triageLanes.contains(services.selectedLane) ? services.selectedLane : .waiting
+    }
+
+    private var foldedQueueCount: Int {
+        ProntoFeedQuery.items(
+            in: foldedQueueLane,
+            feeds: services.feeds,
+            hosts: services.hosts,
+            reachabilityByHost: services.reachabilityByHost,
+            selectedHostId: services.selectedHostId
+        ).count
+    }
+
     private var controlsPane: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Button(action: context.onClearSelection) {
-                        Label("Feed", systemImage: "chevron.left")
-                            .frame(minHeight: 44)
+                HStack(spacing: 8) {
+                    Text(
+                        foldedQueueCount <= 1
+                            ? "1 remaining · \(ProntoFeedLane.title(for: foldedQueueLane))"
+                            : "1 of \(foldedQueueCount) · \(ProntoFeedLane.title(for: foldedQueueLane))"
+                    )
+                    .font(.caption.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
+                    .accessibilityIdentifier("pronto.folded.queueProgress")
+
+                    Menu {
+                        ForEach(ProntoFeedLane.triageLanes, id: \.self) { lane in
+                            Button {
+                                services.selectedLane = lane
+                            } label: {
+                                Label(ProntoFeedLane.title(for: lane), systemImage: ProntoFeedLane.systemImage(for: lane))
+                            }
+                        }
+                    } label: {
+                        Label(ProntoFeedLane.title(for: foldedQueueLane), systemImage: "line.3.horizontal.decrease.circle")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(RelayColors.surfaceSunken, in: Capsule())
                     }
                     .buttonStyle(.plain)
+
                     Spacer(minLength: 4)
                     if context.host != nil, state.staleReason(in: context) != nil { retryButton }
                     taskMenu
                 }
                 if let permission {
-                    ProntoTaskPermissionControls(state: state, context: context, permission: permission, controller: controller)
+                    let binaryMode = permission.binaryMode
+                    let canSwipe = binaryMode != nil && state.canSend(in: context, services: services) && !controller.isPending(for: state.key)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ProntoSwipeDecisionContainer(
+                            mode: binaryMode,
+                            isEnabled: canSwipe,
+                            onDecision: { approve in
+                                guard let task = state.summary(in: context) else { return }
+                                Task {
+                                    if await controller.respondBinary(
+                                        taskKey: state.key,
+                                        task: task,
+                                        hostName: context.hostName,
+                                        isHostOffline: !state.canSend(in: context, services: services),
+                                        permission: permission,
+                                        approve: approve,
+                                        services: services
+                                    ) {
+                                        state.selectQuestion(nil)
+                                        state.recordResolution(permission.id, services: services)
+                                    }
+                                }
+                            }
+                        ) {
+                            ProntoTaskPermissionControls(state: state, context: context, permission: permission, controller: controller)
+                                .prontoDetailSurface()
+                        }
+
+                        if case .directApproval = binaryMode, let binaryMode, canSwipe {
+                            Text("← Swipe left: \(binaryMode.negativeLabel)  ·  Swipe right: \(binaryMode.positiveLabel) →")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(RelayColors.inkSecondary)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .accessibilityHidden(true)
+                        }
+                    }
                 }
                 if state.detail != nil { sectionPicker }
                 if state.visibleSection == .messages, let detail = state.detail {
@@ -244,17 +314,41 @@ private struct ProntoTaskInspector: View {
 
     @ViewBuilder private var attention: some View {
         if let permission {
-            VStack(alignment: .leading, spacing: 10) {
-                ProntoTaskPermissionPreview(permission: permission, isSelectable: isFull)
-                if isFull {
-                    ProntoTaskPermissionControls(state: state, context: context, permission: permission, controller: controller)
+            let binaryMode = permission.binaryMode
+            let canSwipe = isFull && binaryMode != nil && state.canSend(in: context, services: services) && !controller.isPending(for: state.key)
+            ProntoSwipeDecisionContainer(
+                mode: binaryMode,
+                isEnabled: canSwipe,
+                onDecision: { approve in
+                    guard let task = state.summary(in: context) else { return }
+                    Task {
+                        if await controller.respondBinary(
+                            taskKey: state.key,
+                            task: task,
+                            hostName: context.hostName,
+                            isHostOffline: !state.canSend(in: context, services: services),
+                            permission: permission,
+                            approve: approve,
+                            services: services
+                        ) {
+                            state.selectQuestion(nil)
+                            state.recordResolution(permission.id, services: services)
+                        }
+                    }
                 }
-            }
-            .prontoDetailSurface()
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(RelayColors.waiting.opacity(0.35), lineWidth: 1)
-                    .allowsHitTesting(false)
+            ) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ProntoTaskPermissionPreview(permission: permission, isSelectable: isFull)
+                    if isFull {
+                        ProntoTaskPermissionControls(state: state, context: context, permission: permission, controller: controller)
+                    }
+                }
+                .prontoDetailSurface()
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(RelayColors.waiting.opacity(0.35), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
             }
         } else if let task, task.failed || task.status == .failed {
             VStack(alignment: .leading, spacing: 8) {
@@ -271,20 +365,10 @@ private struct ProntoTaskInspector: View {
                     .allowsHitTesting(false)
             }
         } else if let task, task.status == .running || task.lane == .running {
-            VStack(alignment: .leading, spacing: 7) {
-                ProntoDetailHeading(title: "Turn in Progress", icon: RelayLaneKind.running.symbol)
-                    .foregroundStyle(Color.accentColor)
-                if let plan = task.planSummary ?? state.detail?.summary.planSummary, plan.total > 0 {
-                    ProgressView(value: Double(plan.completed), total: Double(plan.total)) {
-                        Text(verbatim: prontoDetailNonblank(plan.label) ?? String(localized: "Plan"))
-                    } currentValueLabel: {
-                        Text("\(plan.completed) of \(plan.total) steps")
-                    }
-                    .font(.footnote)
-                    .tint(.accentColor)
-                }
-            }
-            .prontoDetailSurface()
+            ProntoDetailHeading(title: "Turn in Progress", icon: RelayLaneKind.running.symbol)
+                .foregroundStyle(Color.accentColor)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .prontoDetailSurface()
         }
     }
 
