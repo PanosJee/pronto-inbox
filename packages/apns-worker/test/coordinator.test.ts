@@ -1,4 +1,4 @@
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, expect, it, vi } from "vitest";
 import activityState from "../../../contracts/fixtures/activity-state.json";
@@ -136,9 +136,68 @@ it("routes Push-to-Start, update and end with ActivityKit shapes, headers and pe
   expect(end.body).not.toHaveProperty("aps.alert");
   await stub.ingestHostEvent(heartbeat(now + 2_500));
   await stub.ingestHostEvent(event("turn_started", now + 500));
+  await stub.registerDevice(registered); // A token that already received end must not receive it again.
   expect(apns).toHaveBeenCalledTimes(3);
   expect(await stub.getStatus()).toEqual({ devices: 1, active: 0, offline: 0 });
-  expect(await runInDurableObject(stub, (_instance, ctx) => ctx.storage.getAlarm())).toBeNull();
+  expect(await runInDurableObject(stub, (_instance, ctx) => ctx.storage.getAlarm())).toBeGreaterThan(now + 120_000);
+});
+
+it.each([200, 410])("sends exactly one end to a late Push-to-Start token (APNs %i)", async status => {
+  const token = "abcd";
+  const apns = mockApns(value => new Response(null, { status: value === token ? status : 200 }));
+  const { secret, stub } = await user();
+  const now = Date.now() - 3_000;
+  const { activityTokens: _, ...initial } = registered;
+  await stub.registerDevice(initial);
+  if (status === 410) {
+    await stub.registerDevice({ deviceId: "other-phone", bundleId: initial.bundleId, environment: initial.environment,
+      alertToken: token, activityTokens: { [hostId + "/another"]: token } });
+  }
+  await stub.ingestHostEvent(event("turn_started", now, { title: "Keep terminal title", turnStartedAt: iso(now) }));
+  expect((await formatted(apns.mock.calls[0])).body).toMatchObject({ aps: { event: "start" } });
+  await stub.ingestHostEvent(event("turn_finished", now + 1_000, { outcome: "failed" }));
+  expect(apns).toHaveBeenCalledTimes(1);
+  const late = { deviceId: initial.deviceId, bundleId: initial.bundleId, environment: initial.environment,
+    activityTokens: { [taskKey]: token } };
+  const responses = await Promise.all([post(devices, late, secret),
+    post(devices, { ...late, activityTokens: { [taskKey]: token.toUpperCase() } }, secret)]);
+  expect(responses.map(response => response.status)).toEqual([200, 200]);
+  expect(apns).toHaveBeenCalledTimes(2);
+  expect(await formatted(apns.mock.calls[1])).toMatchObject({
+    url: "https://api.sandbox.push.apple.com/3/device/" + token,
+    body: { aps: { event: "end", "content-state": { title: "Keep terminal title", phase: "failed", lastSeenAt: iso(now + 1_000) } } },
+  });
+  expect(await runInDurableObject(stub, (_instance, ctx) => ({
+    activityTokens: ctx.storage.sql.exec("SELECT push_token FROM activity_tokens").toArray(),
+    invalidDeviceTokens: ctx.storage.sql.exec("SELECT device_id FROM devices WHERE alert_token = ?", token).toArray(),
+  }))).toEqual({ activityTokens: [], invalidDeviceTokens: [] });
+
+  await runInDurableObject(stub, (_instance, ctx) => {
+    ctx.storage.sql.exec("UPDATE recent_ends SET expires_at = ?", Date.now() - 1);
+  });
+  expect(await runDurableObjectAlarm(stub)).toBe(true);
+  await stub.registerDevice({ ...late, activityTokens: { [taskKey]: "1234" } });
+  expect(apns).toHaveBeenCalledTimes(2);
+  expect(await runInDurableObject(stub, async (_instance, ctx) => ({
+    alarm: await ctx.storage.getAlarm(),
+    terminalContent: ctx.storage.sql.exec("SELECT content FROM recent_ends").toArray(),
+    endAttempts: ctx.storage.sql.exec("SELECT token_hash FROM end_attempts").toArray(),
+  }))).toEqual({ alarm: null, terminalContent: [], endAttempts: [] });
+});
+
+it("does not apply the previous turn's end to a token registered during a newer active turn", async () => {
+  const apns = mockApns();
+  const { stub } = await user();
+  const { activityTokens, ...initial } = registered;
+  const now = Date.now() - 3_000;
+  await stub.registerDevice(initial);
+  await stub.ingestHostEvent(event("turn_started", now));
+  await stub.ingestHostEvent(event("turn_finished", now + 500));
+  await stub.ingestHostEvent(event("turn_started", now + 1_000));
+  await stub.registerDevice({ deviceId: initial.deviceId, bundleId: initial.bundleId, environment: initial.environment, activityTokens });
+  expect(apns).toHaveBeenCalledTimes(2);
+  expect((await formatted(apns.mock.calls[1])).body).toMatchObject({ aps: { event: "start" } });
+  expect((await stub.getStatus()).active).toBe(1);
 });
 
 it("prunes 410 or BadDeviceToken across device and activity tokens and falls back to a production alert", async () => {
@@ -213,5 +272,5 @@ it("fires a real SQLite-backed alarm without a host event, sends offline once, a
   expect((await stub.getStatus()).offline).toBe(1);
   expect(apns).toHaveBeenCalledTimes(3);
   await stub.ingestHostEvent(event("task_closed", now + 2_000, { taskId: "other-task" }));
-  expect(await runInDurableObject(stub, (_instance, ctx) => ctx.storage.getAlarm())).toBeNull();
+  expect(await runInDurableObject(stub, (_instance, ctx) => ctx.storage.getAlarm())).toBeGreaterThan(now + 120_000);
 });

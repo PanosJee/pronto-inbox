@@ -30,13 +30,14 @@ type Delivery = {
   activity: Activity;
   content: ActivityContentState;
 } & (
-  | { kind: "end"; recipients: Recipient[]; dismissNow: boolean }
+  | { kind: "end"; recipients: Recipient[]; dismissNow: boolean; late: boolean }
   | { kind: "refresh" }
   | { kind: "lifecycle"; notifyPermission: boolean }
 );
 
 const ok = { ok: true } as const;
 const maxFutureSkewMs = 30_000;
+const terminalRetentionMs = 5 * 60_000;
 
 export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
   #delivery = Promise.resolve();
@@ -64,6 +65,14 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
           PRIMARY KEY (device_id, task_key)
         ) STRICT;
         CREATE INDEX IF NOT EXISTS tokens_by_task ON activity_tokens(task_key);
+        CREATE TABLE IF NOT EXISTS recent_ends (
+          task_key TEXT PRIMARY KEY, content TEXT NOT NULL, expires_at INTEGER NOT NULL, dismiss_now INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS recent_end_deadlines ON recent_ends(expires_at);
+        CREATE TABLE IF NOT EXISTS end_attempts (
+          task_key TEXT NOT NULL REFERENCES recent_ends(task_key) ON DELETE CASCADE,
+          token_hash TEXT NOT NULL, PRIMARY KEY (task_key, token_hash)
+        ) STRICT;
       `);
     });
   }
@@ -71,7 +80,8 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
   registerDevice(payload: DeviceRegistration) {
     if (!isRegistration(payload)) throw new TypeError("Invalid device registration.");
     const sql = this.ctx.storage.sql;
-    this.ctx.storage.transactionSync(() => {
+    const now = Date.now();
+    const deliveries = this.ctx.storage.transactionSync(() => {
       sql.exec(`DELETE FROM activity_tokens WHERE device_id IN (
         SELECT device_id FROM devices WHERE device_id = ? AND (bundle_id <> ? OR environment <> ?)
       )`, payload.deviceId, payload.bundleId, payload.environment);
@@ -83,13 +93,34 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
             THEN COALESCE(excluded.start_token, start_token) ELSE excluded.start_token END,
           bundle_id = excluded.bundle_id, environment = excluded.environment, updated_at = excluded.updated_at`,
       payload.deviceId, payload.bundleId, payload.environment, payload.alertToken?.toLowerCase() ?? null,
-      payload.liveActivityStartToken?.toLowerCase() ?? null, Date.now());
-      for (const [key, token] of Object.entries(payload.activityTokens ?? {})) {
+      payload.liveActivityStartToken?.toLowerCase() ?? null, now);
+      const deliveries: Delivery[] = [];
+      for (const [key, registeredToken] of Object.entries(payload.activityTokens ?? {})) {
+        const token = registeredToken.toLowerCase();
+        const [terminal] = sql.exec<Activity & { end_content: string | null; dismiss_now: number | null }>(`
+          SELECT activity.*, recent_ends.content AS end_content, dismiss_now
+          FROM live_activities AS activity LEFT JOIN recent_ends
+            ON activity.task_key = recent_ends.task_key AND expires_at > ?
+          WHERE activity.task_key = ? AND activity.stale_at IS NULL`, now, key).toArray();
+        if (terminal) {
+          if (terminal.end_content !== null) {
+            const content: ActivityContentState = JSON.parse(terminal.end_content);
+            deliveries.push({
+              kind: "end", activity: terminal, content, dismissNow: terminal.dismiss_now === 1, late: true,
+              recipients: [{ device_id: payload.deviceId, bundle_id: payload.bundleId, environment: payload.environment,
+                push_token: token, alert_token: null, start_token: null, start_sent: null }],
+            });
+          }
+          continue;
+        }
+        // v1 carries only host/task identity, so a token arriving during a newer
+        // active turn follows ordinary registration; it cannot safely receive the old end.
         sql.exec(`INSERT INTO activity_tokens(device_id, task_key, push_token) VALUES (?, ?, ?)
-          ON CONFLICT(device_id, task_key) DO UPDATE SET push_token = excluded.push_token`, payload.deviceId, key, token.toLowerCase());
+          ON CONFLICT(device_id, task_key) DO UPDATE SET push_token = excluded.push_token`, payload.deviceId, key, token);
       }
+      return deliveries;
     });
-    return ok;
+    return this.#dispatch(deliveries).then(() => ok);
   }
 
   getStatus() {
@@ -176,10 +207,17 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
       key, event.hostId, event.taskId, activity.content, activity.turn_at, activity.generation, sentAt,
       activity.last_seen_at, activity.stale_ms, activity.stale_at, activity.marked_offline);
     if (ending) {
+      const dismissNow = event.eventType === "task_closed";
+      if (previous?.stale_at != null) {
+        sql.exec("INSERT INTO recent_ends VALUES (?, ?, ?, ?)", key, JSON.stringify(content), now + terminalRetentionMs, Number(dismissNow));
+      } else if (dismissNow) {
+        sql.exec("UPDATE recent_ends SET dismiss_now = 1 WHERE task_key = ?", key);
+      }
       const recipients = this.#recipients(key).filter(device => device.push_token !== null);
       sql.exec("DELETE FROM activity_tokens WHERE task_key = ?", key);
-      return { kind: "end", activity, content, recipients, dismissNow: event.eventType === "task_closed" };
+      return { kind: "end", activity, content, recipients, dismissNow, late: false };
     }
+    if (starting && previous?.stale_at === null) sql.exec("DELETE FROM recent_ends WHERE task_key = ?", key);
     if (activity.stale_at !== null && activity.stale_at > now) {
       return { kind: "lifecycle", activity, content, notifyPermission: event.eventType === "permission_requested" };
     }
@@ -188,8 +226,10 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
   async alarm() {
     const sql = this.ctx.storage.sql;
     const deliveries = this.ctx.storage.transactionSync(() => {
+      const now = Date.now();
+      sql.exec("DELETE FROM recent_ends WHERE expires_at <= ?", now);
       const due = sql.exec<Activity>(`UPDATE live_activities SET marked_offline = 1
-        WHERE marked_offline = 0 AND stale_at <= ? RETURNING *`, Date.now()).toArray();
+        WHERE marked_offline = 0 AND stale_at <= ? RETURNING *`, now).toArray();
       return due.flatMap((activity): Delivery[] => {
         if (!activity.content) return [];
         const content: ActivityContentState = JSON.parse(activity.content);
@@ -202,8 +242,10 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
 
   #scheduleAlarm(): Promise<void> {
     const storage = this.ctx.storage;
-    const { next } = storage.sql.exec<{ next: number | null }>(`SELECT min(stale_at) AS next
-      FROM live_activities WHERE marked_offline = 0 AND stale_at IS NOT NULL`).one();
+    const { next } = storage.sql.exec<{ next: number | null }>(`SELECT min(deadline) AS next FROM (
+      SELECT min(stale_at) AS deadline FROM live_activities WHERE marked_offline = 0 AND stale_at IS NOT NULL
+      UNION ALL SELECT min(expires_at) FROM recent_ends
+    )`).one();
     return next === null ? storage.deleteAlarm() : storage.setAlarm(next);
   }
 
@@ -250,6 +292,8 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
       const staleDate = Math.floor((stale_at ?? 0) / 1_000);
       let delivered = false;
       if (device.push_token && kind === "end") {
+        const tokenHash = await sha256Hex(device.push_token);
+        if (!this.#claimEnd(task_key, generation, tokenHash, delivery.late)) continue;
         await this.#send({ ...target, token: device.push_token, type: "liveactivity", priority: 10,
           aps: { ...timeline, event: "end", "dismissal-date": timestamp + (delivery.dismissNow ? 0 : 60) } }, jwt, invalidTokens);
       } else if (device.push_token) {
@@ -269,6 +313,17 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
         await this.#send({ ...target, token: device.alert_token, type: "alert", priority: 10, aps: { alert } }, jwt, invalidTokens);
       }
     }
+  }
+
+  #claimEnd(key: string, generation: number, tokenHash: string, late: boolean): boolean {
+    const sql = this.ctx.storage.sql;
+    // v1 registrations have no turn/Activity ID. Never send a queued late end
+    // once the task has reopened, even if it has since ended again.
+    const terminal = sql.exec(`SELECT 1 FROM recent_ends JOIN live_activities USING (task_key)
+      WHERE task_key = ? AND generation = ? AND stale_at IS NULL AND expires_at > ?`, key, generation, Date.now()).toArray();
+    if (!terminal.length) return !late; // A normal end already captured its token before clearing the turn.
+    return sql.exec(`INSERT INTO end_attempts VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING token_hash`,
+      key, tokenHash).toArray().length > 0;
   }
 
   #isCurrentTurn(key: string, generation: number): boolean {
