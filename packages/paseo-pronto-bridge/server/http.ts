@@ -103,6 +103,10 @@ export function createBridgeHttp(options: HttpOptions) {
   async function route(req: IncomingMessage, res: ServerResponse) {
     // Browser origins are not clients. Bind HTTP authority to loopback or this verified MagicDNS
     // name so an arbitrary DNS name cannot reach the local service via rebinding.
+    // Serve strips client-supplied values and sets this marker on public Funnel requests.
+    if (req.headers['tailscale-funnel-request'] !== undefined) {
+      throw new HttpError(403, 'forbidden', 'Pronto does not accept public Funnel traffic.');
+    }
     const host = req.headers.host?.toLowerCase();
     const port = (server.address() as AddressInfo | null)?.port;
     const dns = options.tailnetDnsName();

@@ -88,6 +88,15 @@ it('enforces every route when allowlisted and rejects unexpected host authority 
   expect((await fetch(`${denyAll.base}/v1/events`, { headers: { 'Tailscale-User-Login': 'alice@example.test' } })).status).toBe(403);
 });
 
+it('rejects publicly forwarded Funnel traffic even without an identity allowlist', async () => {
+  const { base } = await open();
+  const url = `${base}/v1/feed`;
+  expect((await fetch(url)).status).toBe(200);
+  const publicRequest = await fetch(url, { headers: { 'Tailscale-Funnel-Request': '?1' } });
+  expect(publicRequest.status).toBe(403);
+  expect(await publicRequest.json()).toMatchObject({ error: 'forbidden' });
+});
+
 it('validates exact mutation requests and maps resolved permission to the contract error', async () => {
   const action = vi.fn(async () => {});
   const permission = vi.fn(async () => { throw new HttpError(409, 'permission_already_resolved', 'Already resolved'); });
