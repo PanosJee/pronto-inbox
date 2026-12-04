@@ -353,10 +353,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ProntoOfflineBanner(
-                    scopeHostId: services.selectedHostId,
-                    onInspectHosts: { presentedSheet = .hosts }
-                )
+                ProntoOfflineBanner(scopeHostId: services.selectedHostId)
 
                 HStack(spacing: 12) {
                     foldedMetric(label: "Waiting", count: counts.waiting, tint: counts.waiting > 0 ? .orange : .secondary)

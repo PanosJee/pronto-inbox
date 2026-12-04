@@ -208,11 +208,8 @@ public struct ProntoLaneFeedView: View {
         )
 
         VStack(spacing: 0) {
-            ProntoOfflineBanner(
-                scopeHostId: services.selectedHostId,
-                onInspectHosts: onShowHosts
-            )
-            .padding(.horizontal, 12)
+            ProntoOfflineBanner(scopeHostId: services.selectedHostId)
+                .padding(.horizontal, 12)
 
             if items.isEmpty {
                 emptyLaneView(for: lane)
