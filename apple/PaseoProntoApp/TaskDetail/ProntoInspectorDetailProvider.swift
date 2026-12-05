@@ -64,6 +64,31 @@ private struct ProntoTaskInspector: View {
                     #endif
                     .toolbar {
                         if let appActions = context.appToolbarActions {
+                            #if os(iOS)
+                            ToolbarItemGroup(placement: .primaryAction) {
+                                Button {
+                                    Task { await services.refreshFleet(hostId: services.selectedHostId) }
+                                } label: {
+                                    Label("Refresh Fleet", systemImage: "arrow.clockwise")
+                                        .symbolEffect(.rotate, isActive: services.isRefreshing)
+                                }
+                                .keyboardShortcut("r")
+                                .disabled(services.isRefreshing)
+                                .accessibilityIdentifier("pronto.feed.refreshButton")
+
+                                taskMenu
+                            }
+
+                            ToolbarSpacer(.flexible, placement: .bottomBar)
+
+                            ToolbarItem(placement: .bottomBar) {
+                                Button("New Task", systemImage: "plus", action: appActions.onNewTask)
+                                    .keyboardShortcut("n")
+                                    .buttonStyle(.glassProminent)
+                                    .tint(Color.accentColor)
+                                    .accessibilityIdentifier("pronto.inbox.newTaskButton")
+                            }
+                            #else
                             ToolbarItemGroup(placement: .primaryAction) {
                                 Button("New Task", systemImage: "plus", action: appActions.onNewTask)
                                     .keyboardShortcut("n")
@@ -81,6 +106,7 @@ private struct ProntoTaskInspector: View {
 
                                 taskMenu
                             }
+                            #endif
                         } else {
                             ToolbarItem(placement: .primaryAction) {
                                 taskMenu

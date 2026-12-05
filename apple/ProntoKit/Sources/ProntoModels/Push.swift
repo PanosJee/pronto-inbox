@@ -57,11 +57,22 @@ public struct ActivityContentState: Codable, Hashable, Sendable {
     public var contextUsageRatio: Double?
     public var permissionSummary: PushPermissionSummary?
     public var intentFeedback: String?
+    public var model: String?
+    public var branch: String?
+    public var planCompleted: Int?
+    public var planTotal: Int?
+    public var planLabel: String?
+    public var linesAdded: Int?
+    public var linesRemoved: Int?
+    public var activeSubtasks: Int?
 
     public init(
         hostName: String, title: String? = nil, projectName: String? = nil, phase: ActivityPhase,
         turnStartedAt: String? = nil, lastSeenAt: String, contextUsageRatio: Double? = nil,
-        permissionSummary: PushPermissionSummary? = nil, intentFeedback: String? = nil
+        permissionSummary: PushPermissionSummary? = nil, intentFeedback: String? = nil,
+        model: String? = nil, branch: String? = nil,
+        planCompleted: Int? = nil, planTotal: Int? = nil, planLabel: String? = nil,
+        linesAdded: Int? = nil, linesRemoved: Int? = nil, activeSubtasks: Int? = nil
     ) {
         self.hostName = hostName
         self.title = title
@@ -72,6 +83,14 @@ public struct ActivityContentState: Codable, Hashable, Sendable {
         self.contextUsageRatio = contextUsageRatio
         self.permissionSummary = permissionSummary
         self.intentFeedback = intentFeedback
+        self.model = model
+        self.branch = branch
+        self.planCompleted = planCompleted
+        self.planTotal = planTotal
+        self.planLabel = planLabel
+        self.linesAdded = linesAdded
+        self.linesRemoved = linesRemoved
+        self.activeSubtasks = activeSubtasks
     }
 }
 

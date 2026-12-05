@@ -13,8 +13,8 @@ struct ProntoLiveActivity: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
-                        RelayActivityMark()
-                        Text(verbatim: activity.state.hostName)
+                        RelayActivityMark(size: 18)
+                        Text(verbatim: activity.nonblankProject ?? activity.state.hostName)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
@@ -29,21 +29,13 @@ struct ProntoLiveActivity: Widget {
                     ProntoActivityDetail(activity: activity, surface: .expandedIsland)
                 }
             } compactLeading: {
-                RelayActivityMark()
+                RelayActivityMark(size: 20)
             } compactTrailing: {
                 ProntoIslandStatus(activity: activity)
             } minimal: {
-                Image(systemName: activity.symbol)
+                Image(systemName: activity.badgeSymbol)
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(activity.tint)
-                    .overlay(alignment: .topTrailing) {
-                        if activity.phase == .waitingPermission {
-                            Circle()
-                                .fill(activity.tint)
-                                .frame(width: 4, height: 4)
-                                .offset(x: 2, y: -2)
-                                .accessibilityHidden(true)
-                        }
-                    }
                     .accessibilityLabel(Text(activity.status))
             }
             .widgetURL(activity.destination)
@@ -63,8 +55,9 @@ private struct ProntoActivityBanner: View {
 
     var body: some View {
         ProntoActivityDetail(activity: activity, surface: isFullscreen ? .standBy : .banner)
-            .padding(.horizontal, 14)
-            .padding(.vertical, isFullscreen ? 14 : 10)
+            .padding(.horizontal, 16)
+            .padding(.vertical, isFullscreen ? 18 : 14)
+            .activitySystemActionForegroundColor(.primary)
             .widgetURL(activity.destination)
     }
 }
@@ -76,13 +69,16 @@ private struct ProntoIslandStatus: View {
     var body: some View {
         Group {
             if isLimited {
-                Image(systemName: activity.symbol)
+                Image(systemName: activity.badgeSymbol)
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(activity.tint)
                     .accessibilityLabel(Text(activity.status))
             } else if let since = activity.runningSince {
                 ProntoActivityClock(since: since)
+                    .foregroundStyle(activity.tint)
             } else {
                 Text(activity.islandStatus)
+                    .foregroundStyle(activity.phase == .running ? .primary : activity.tint)
                     .lineLimit(1)
                     .accessibilityLabel(Text(activity.status))
             }

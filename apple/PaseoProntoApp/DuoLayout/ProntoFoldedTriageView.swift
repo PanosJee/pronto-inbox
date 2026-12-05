@@ -108,6 +108,35 @@ public struct ProntoFoldedTriageDeck: View {
         #endif
         .toolbar {
             if showsToolbarActions {
+                #if os(iOS)
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        Task { await services.refreshFleet(hostId: services.selectedHostId) }
+                    } label: {
+                        Label("Refresh Fleet", systemImage: "arrow.clockwise")
+                            .symbolEffect(.rotate, isActive: services.isRefreshing)
+                    }
+                    .disabled(services.isRefreshing)
+                    .accessibilityIdentifier("pronto.feed.refreshButton")
+
+                    ProntoInboxActions(
+                        scopedHostId: services.selectedHostId,
+                        onNewTask: onNewTask,
+                        onSearch: onSearch,
+                        onShowHosts: onShowHosts
+                    )
+                }
+
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+
+                ToolbarItem(placement: .bottomBar) {
+                    Button("New Task", systemImage: "plus", action: onNewTask)
+                        .keyboardShortcut("n")
+                        .buttonStyle(.glassProminent)
+                        .tint(Color.accentColor)
+                        .accessibilityIdentifier("pronto.inbox.newTaskButton")
+                }
+                #else
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("New Task", systemImage: "plus", action: onNewTask)
                         .keyboardShortcut("n")
@@ -129,6 +158,7 @@ public struct ProntoFoldedTriageDeck: View {
                         onShowHosts: onShowHosts
                     )
                 }
+                #endif
             }
         }
     }

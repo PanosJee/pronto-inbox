@@ -153,6 +153,36 @@ func healthRejectsNonV1OrUnhealthyBridge(field: String) throws {
     let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
     #expect(object["turnStartedAt"] as? String == "2026-12-04T10:00:00.000Z")
     #expect(object["permissionSummary"] == nil)
+    #expect(state.model == nil)
+    #expect(state.planTotal == nil)
+    #expect(state.activeSubtasks == nil)
+
+    let enriched = Data("""
+    {
+      "hostName": "studio-qa",
+      "title": "Ship release",
+      "projectName": "Relay Mobile",
+      "phase": "running",
+      "lastSeenAt": "2026-12-04T10:00:00.000Z",
+      "model": "sonnet-4.5",
+      "branch": "release/beta",
+      "planCompleted": 2,
+      "planTotal": 3,
+      "planLabel": "Confirm upload",
+      "linesAdded": 248,
+      "linesRemoved": 61,
+      "activeSubtasks": 2
+    }
+    """.utf8)
+    let decoded = try JSONDecoder().decode(ActivityContentState.self, from: enriched)
+    #expect(decoded.model == "sonnet-4.5")
+    #expect(decoded.branch == "release/beta")
+    #expect(decoded.planCompleted == 2)
+    #expect(decoded.planTotal == 3)
+    #expect(decoded.planLabel == "Confirm upload")
+    #expect(decoded.linesAdded == 248)
+    #expect(decoded.linesRemoved == 61)
+    #expect(decoded.activeSubtasks == 2)
 }
 
 @Test(arguments: ["1970-01-01T00:00:01Z", "1970-01-01T00:00:01.123456Z"])

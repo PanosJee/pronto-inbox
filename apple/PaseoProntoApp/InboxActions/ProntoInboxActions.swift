@@ -116,7 +116,6 @@ struct ProntoInboxActions: View {
             Label("App Actions", systemImage: "ellipsis")
                 .labelStyle(.iconOnly)
         }
-        .menuOrder(.fixed)
         .accessibilityIdentifier("pronto.inbox.actionsMenu")
     }
 }

@@ -193,3 +193,21 @@ test('task summaries accept non-negative line counts and reject negative counts'
   assert.match(validationError(defs.TaskSummary, { ...validSummary, linesAdded: -1 }), /out of range/);
   assert.match(validationError(defs.TaskSummary, { ...validSummary, linesRemoved: -5 }), /out of range/);
 });
+
+test('activity states accept optional telemetry and reject out-of-range plan/diff values', () => {
+  const base = json('./fixtures/activity-state.json');
+  valid('ActivityContentState', {
+    ...base,
+    model: 'sonnet-4.5',
+    branch: 'release/beta',
+    planCompleted: 2,
+    planTotal: 3,
+    planLabel: 'Confirm upload',
+    linesAdded: 248,
+    linesRemoved: 61,
+    activeSubtasks: 2,
+  });
+  assert.match(validationError(defs.ActivityContentState, { ...base, planTotal: 0 }), /out of range/);
+  assert.match(validationError(defs.ActivityContentState, { ...base, linesAdded: -1 }), /out of range/);
+  assert.match(validationError(defs.ActivityContentState, { ...base, activeSubtasks: -1 }), /out of range/);
+});

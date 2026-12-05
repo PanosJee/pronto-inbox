@@ -109,6 +109,39 @@ public struct ProntoLaneFeedView: View {
             }
 
             if showsToolbarActions {
+                #if os(iOS)
+                ToolbarItemGroup(placement: .bottomBar) {
+                    ProntoInboxActions(
+                        scopedHostId: services.selectedHostId,
+                        onNewTask: onNewTask,
+                        onSearch: onSearch,
+                        onShowHosts: onShowHosts
+                    )
+
+                    Button {
+                        Task { await services.refreshFleet(hostId: services.selectedHostId) }
+                    } label: {
+                        Label("Refresh Fleet", systemImage: "arrow.clockwise")
+                            .symbolEffect(.rotate, isActive: services.isRefreshing)
+                    }
+                    .disabled(services.isRefreshing)
+                    .accessibilityIdentifier("pronto.feed.refreshButton")
+
+                    Button("Search", systemImage: "magnifyingglass", action: onSearch)
+                        .keyboardShortcut("f")
+                        .accessibilityIdentifier("pronto.feed.searchButton")
+                }
+
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+
+                ToolbarItem(placement: .bottomBar) {
+                    Button("New Task", systemImage: "plus", action: onNewTask)
+                        .keyboardShortcut("n")
+                        .buttonStyle(.glassProminent)
+                        .tint(Color.accentColor)
+                        .accessibilityIdentifier("pronto.inbox.newTaskButton")
+                }
+                #else
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("New Task", systemImage: "plus", action: onNewTask)
                         .keyboardShortcut("n")
@@ -130,6 +163,7 @@ public struct ProntoLaneFeedView: View {
                         onShowHosts: onShowHosts
                     )
                 }
+                #endif
             }
         }
     }

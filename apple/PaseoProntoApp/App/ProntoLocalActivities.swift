@@ -121,7 +121,7 @@ final class ProntoLocalActivities {
                     if let existing, let receipt {
                         await apply(task, hostName: host.hostname, phase: phase, seen: seen, staleDate: staleDate,
                                     to: existing, receipt: receipt)
-                    } else if ongoing, !occupied.contains(key),
+                    } else if ongoing, !task.isSubagentReadOnly, !occupied.contains(key),
                               Self.canStart(turn: task.turnStartedAt, after: receipt),
                               UIApplication.shared.applicationState == .active,
                               ActivityAuthorizationInfo().areActivitiesEnabled,
@@ -177,7 +177,7 @@ final class ProntoLocalActivities {
     private func apply(_ task: TaskSummary, hostName: String, phase: ActivityPhase, seen: Date, staleDate: Date,
                        to activity: LiveActivity, receipt: Receipt) async {
         let key = ProntoTaskKey(hostId: task.hostId, taskId: task.id)
-        if task.status == .archived {
+        if task.status == .archived || task.isSubagentReadOnly {
             await activity.end(nil, dismissalPolicy: .immediate)
             setReceipt(nil, for: key)
             return
@@ -233,11 +233,25 @@ final class ProntoLocalActivities {
             phase == .waitingPermission && !task.isSubagentReadOnly && request.hostId == task.hostId && request.agentId == task.id
                 ? PushPermissionSummary(id: request.id, kind: request.kind) : nil
         }
+        let activeSubtasksCount = task.subtaskCounts.running + task.subtaskCounts.waiting
         return ActivityContentState(
-            hostName: String(hostName.unicodeScalars.prefix(80)), title: String(task.title.unicodeScalars.prefix(100)),
-            projectName: task.projectName.map { String($0.unicodeScalars.prefix(80)) }, phase: phase,
-            turnStartedAt: task.turnStartedAt?.formatted(.iso8601), lastSeenAt: seen.formatted(.iso8601),
-            contextUsageRatio: task.contextUsageRatio, permissionSummary: permission)
+            hostName: String(hostName.unicodeScalars.prefix(80)),
+            title: String(task.title.unicodeScalars.prefix(100)),
+            projectName: task.projectName.map { String($0.unicodeScalars.prefix(80)) },
+            phase: phase,
+            turnStartedAt: task.turnStartedAt?.formatted(.iso8601),
+            lastSeenAt: seen.formatted(.iso8601),
+            contextUsageRatio: task.contextUsageRatio,
+            permissionSummary: permission,
+            model: task.model.map { String($0.unicodeScalars.prefix(80)) },
+            branch: task.workspaceName.map { String($0.unicodeScalars.prefix(120)) },
+            planCompleted: task.planSummary?.completed,
+            planTotal: task.planSummary?.total,
+            planLabel: task.planSummary?.label.map { String($0.unicodeScalars.prefix(80)) },
+            linesAdded: task.linesAdded,
+            linesRemoved: task.linesRemoved,
+            activeSubtasks: activeSubtasksCount > 0 ? activeSubtasksCount : nil
+        )
     }
 
     private static func content(_ state: ActivityContentState, staleDate: Date?) -> Content {

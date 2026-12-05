@@ -14,6 +14,7 @@ private nonisolated enum ActivityPreviewFixture {
             state(.waitingPermission, permission: .command),
             state(.waitingPermission, permission: .diff),
             state(.waitingPermission, permission: .question),
+            state(.completed),
             state(.failed),
             state(.offline),
             state(.waitingPermission, permission: .command, feedback: "Host unreachable — check Tailscale or wake studio-mac"),
@@ -24,16 +25,31 @@ private nonisolated enum ActivityPreviewFixture {
         _ phase: ActivityPhase, permission: PermissionKind? = nil, feedback: String? = nil
     ) -> ActivityContentState {
         let now = Date.now
+        let title: String = switch phase {
+        case .running: "Indexing build symbols for widgets"
+        case .waitingPermission where permission == .diff: "Update folded crease threshold"
+        case .waitingPermission where permission == .question: "Ship TestFlight staging release"
+        case .completed: "Verify widget timeline budget"
+        default: "Update build settings"
+        }
         return ActivityContentState(
             hostName: "studio-mac",
-            title: "Update build settings",
-            projectName: "Pronto",
+            title: title,
+            projectName: phase == .waitingPermission && permission == .diff ? "Duo Shell" : "Paseo Pronto",
             phase: phase,
             turnStartedAt: now.addingTimeInterval(-215).ISO8601Format(),
             lastSeenAt: now.addingTimeInterval(phase == .offline ? -280 : -12).ISO8601Format(),
-            contextUsageRatio: phase == .running ? 0.63 : 0.86,
+            contextUsageRatio: phase == .running ? 0.64 : (phase == .waitingPermission && permission == .question ? 0.42 : 0.86),
             permissionSummary: permission.map { PushPermissionSummary(id: "preview-permission", kind: $0) },
-            intentFeedback: feedback
+            intentFeedback: feedback,
+            model: phase == .running ? "opus-4" : (permission == .question ? "sonnet-4.5" : "gpt-5.4"),
+            branch: phase == .running ? "main" : (permission == .diff ? "duo/triage" : "release/beta"),
+            planCompleted: phase == .running ? 3 : 2,
+            planTotal: phase == .running ? 5 : 3,
+            planLabel: phase == .running ? "Verify targets" : (permission == .diff ? "Review diff" : "Confirm upload"),
+            linesAdded: phase == .running ? 33 : (permission == .question ? 248 : 120),
+            linesRemoved: phase == .running ? 10 : (permission == .question ? 61 : 15),
+            activeSubtasks: phase == .running ? 2 : nil
         )
     }
 }
@@ -71,7 +87,7 @@ private nonisolated enum ActivityPreviewFixture {
         ),
         surface: .standBy
     )
-    .padding(14)
+    .padding(16)
     .frame(maxHeight: .infinity)
     .background(.black)
     .preferredColorScheme(.dark)

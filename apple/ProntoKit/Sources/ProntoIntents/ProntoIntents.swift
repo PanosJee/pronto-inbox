@@ -170,6 +170,15 @@ private func recoverActivities(from feed: Feed) async {
         state.lastSeenAt = stamp.format(seenAt)
         state.turnStartedAt = task.turnStartedAt.map { stamp.format($0) }
         state.contextUsageRatio = task.contextUsageRatio
+        state.model = task.model.map { String($0.unicodeScalars.prefix(80)) }
+        state.branch = task.workspaceName.map { String($0.unicodeScalars.prefix(120)) }
+        state.planCompleted = task.planSummary?.completed
+        state.planTotal = task.planSummary?.total
+        state.planLabel = task.planSummary?.label.map { String($0.unicodeScalars.prefix(80)) }
+        state.linesAdded = task.linesAdded
+        state.linesRemoved = task.linesRemoved
+        let activeSubtasksCount = task.subtaskCounts.running + task.subtaskCounts.waiting
+        state.activeSubtasks = activeSubtasksCount > 0 ? activeSubtasksCount : nil
         state.intentFeedback = nil
         state.permissionSummary = nil
         switch task.status {

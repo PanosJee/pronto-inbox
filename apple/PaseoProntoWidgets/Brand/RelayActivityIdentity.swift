@@ -13,37 +13,37 @@ struct RelayActivityIdentity: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            RelayActivityMark()
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            RelayActivityMark(size: 18)
                 .alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
 
             if let project {
-                let label = RelayActivityProjectLabel(project: project)
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        hostLabel
-                        label
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        hostLabel
-                        label
-                    }
-                }
+                Text(verbatim: project)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .privacySensitive()
+
+                Text("·")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+
+                Text(verbatim: host)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .truncationMode(.middle)
+                    .privacySensitive()
             } else {
-                hostLabel
+                Text(verbatim: host)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .truncationMode(.middle)
+                    .privacySensitive()
             }
         }
         .lineLimit(1)
         .accessibilityElement(children: .combine)
-    }
-
-    private var hostLabel: some View {
-        Text(verbatim: host)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.primary)
-            .truncationMode(.middle)
-            .accessibilityLabel(Text("Host: \(host)"))
-            .privacySensitive()
+        .accessibilityLabel(project.map { Text("Project: \($0), Host: \(host)") } ?? Text("Host: \(host)"))
     }
 }
 
@@ -70,13 +70,14 @@ struct RelayActivityProjectLabel: View {
 /// The compact leading region is physically constrained even at accessibility text sizes.
 struct RelayActivityMark: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
+    var size: CGFloat = 21
 
     var body: some View {
         Image("RelayMark")
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
-            .frame(width: 21, height: 21)
+            .frame(width: size, height: size)
             .foregroundStyle(renderingMode == .fullColor ? Color.accentColor : Color.primary)
             .widgetAccentable()
             .accessibilityLabel("Paseo Pronto")
