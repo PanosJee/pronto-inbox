@@ -95,6 +95,15 @@ public nonisolated struct ProntoClient: Sendable {
         try await get("tasks", Self.identifier(taskId))
     }
 
+    public func taskMedia(taskId: String, mediaId: String) async throws -> Data {
+        let request = try request(
+            ["tasks", Self.identifier(taskId), "media", Self.identifier(mediaId)],
+            accept: "image/*",
+            timeout: max(timeout, 15)
+        )
+        return try await executeRaw(request, maxBytes: 15 * 1024 * 1024)
+    }
+
     public func respond(permissionId: String, response: PermissionResponse) async throws -> MutationResult {
         try await post("permissions", Self.identifier(permissionId), "respond", body: response, isPermissionResponse: true)
     }
@@ -187,6 +196,21 @@ public nonisolated struct ProntoClient: Sendable {
         }
         do { return try decoder.decode(Value.self, from: data) }
         catch { throw ProntoClientError.decodingError(underlying: error) }
+    }
+
+    private func executeRaw(_ request: URLRequest, maxBytes: Int) async throws -> Data {
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: request, delegate: NoRedirects.shared)
+        } catch { throw transportError(error) }
+        guard let http = response as? HTTPURLResponse else { throw ProntoClientError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            throw ProntoClientError.httpError(status: http.statusCode, body: data)
+        }
+        guard !data.isEmpty, data.count <= maxBytes else {
+            throw ProntoClientError.invalidResponse
+        }
+        return data
     }
 
     private func request(

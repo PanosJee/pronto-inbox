@@ -279,19 +279,19 @@ public struct ProntoPermissionQuestionSheet: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
             .padding(.vertical, 11)
             .frame(minHeight: 48)
             .background(
                 isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.10) : RelayColors.surfaceSunken,
-                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                in: Capsule()
             )
             .overlay {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                Capsule()
                     .strokeBorder(isSelected ? Color.accentColor.opacity(0.65) : RelayColors.hairline, lineWidth: isSelected ? 1.5 : 1)
                     .allowsHitTesting(false)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(isSubmitting)

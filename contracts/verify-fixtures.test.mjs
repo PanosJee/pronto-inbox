@@ -149,3 +149,47 @@ test('heartbeat is host-wide; reply and structured approvals have distinct paylo
   valid('PermissionResponse', { behavior: 'allow', agentId: 'task-42', answers: { 'q-1': ['yes'] } });
   assert.match(validationError(defs.PermissionResponse, { behavior: 'deny', agentId: 'task-42', answers: {} }), /answers: unexpected field/);
 });
+test('timeline entries accept verified task media refs and reject traversal or unknown mime types', () => {
+  valid('TimelineEntry', {
+    id: 'entry-9',
+    at: '2026-12-04T10:00:00Z',
+    kind: 'assistant',
+    text: 'Captured screenshot',
+    images: [{
+      id: 'img-1234abcd',
+      mediaPath: '/v1/tasks/task-42/media/img-1234abcd',
+      mimeType: 'image/png',
+      alt: 'Inbox screenshot',
+      filename: 'inbox.png',
+    }],
+  });
+  assert.match(validationError(defs.TimelineImage, {
+    id: 'img-1',
+    mediaPath: '/v1/tasks/../etc/media/img-1',
+    mimeType: 'image/png',
+  }), /invalid pattern/);
+  assert.match(validationError(defs.TimelineImage, {
+    id: 'img-1',
+    mediaPath: '/v1/tasks/task-42/media/img-1',
+    mimeType: 'image/svg+xml',
+  }), /expected one of/);
+});
+
+test('task summaries accept non-negative line counts and reject negative counts', () => {
+  const validSummary = {
+    id: 'task-42',
+    hostId: 'host-1',
+    lane: 'running',
+    status: 'running',
+    failed: false,
+    title: 'Checkout redesign',
+    linesAdded: 248,
+    linesRemoved: 61,
+    subtaskCounts: { running: 0, waiting: 0, failed: 0, done: 0 },
+    isSubagentReadOnly: false,
+    unread: true,
+  };
+  valid('TaskSummary', validSummary);
+  assert.match(validationError(defs.TaskSummary, { ...validSummary, linesAdded: -1 }), /out of range/);
+  assert.match(validationError(defs.TaskSummary, { ...validSummary, linesRemoved: -5 }), /out of range/);
+});

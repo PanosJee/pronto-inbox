@@ -4,131 +4,135 @@ import SwiftUI
 
 struct ProntoTaskConversation: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var state: ProntoTaskDetailState
+    let context: ProntoTaskSelectionContext
+    let controller: ProntoTaskActionController
     let detail: TaskDetail
     let isInteractive: Bool
 
+    @State private var showsEarlierUpdates = false
+
     var body: some View {
-        let outputs = outputEntries
-        let latestAssistantID = outputs.last(where: { $0.kind == .assistant })?.id
-        let latestRecordedReply = outputs.last(where: { $0.kind == .assistant }).flatMap { prontoDetailNonblank($0.text) }
-        let trailingReply: String? = if let reply = prontoDetailNonblank(detail.lastReply), reply != latestRecordedReply {
+        let userEntries = visibleUserEntries
+        let assistantEntries = visibleAssistantEntries
+        let errorEntries = visibleErrorEntries
+        let initialBrief = userEntries.first
+        let steeringComments = Array(userEntries.dropFirst())
+        let latestAssistant = assistantEntries.last
+        let earlierAssistants = assistantEntries.count > 1 ? Array(assistantEntries.dropLast()) : []
+        let latestRecordedReply = latestAssistant.flatMap { prontoDetailNonblank($0.text) }
+        let fallbackReply: String? = if let reply = prontoDetailNonblank(detail.lastReply), reply != latestRecordedReply {
             reply
         } else {
             nil
         }
 
         VStack(alignment: .leading, spacing: 14) {
-            if !outputs.isEmpty {
-                ForEach(outputs) { entry in
-                    outputEntryCard(entry, isLatestAssistant: entry.id == latestAssistantID)
-                }
-                if let trailingReply {
-                    latestOutputCard(reply: trailingReply, at: detail.activity.lastMessageAt)
-                }
+            if let initialBrief {
+                briefCard(
+                    text: prontoDetailNonblank(initialBrief.text),
+                    at: initialBrief.at,
+                    images: initialBrief.images ?? []
+                )
+            } else if let prompt = prontoDetailNonblank(detail.firstPrompt) {
+                briefCard(text: prompt, at: nil, images: [])
+            }
+
+            if let latestAssistant {
+                assistantCard(latestAssistant, title: "Latest Output", isLatest: true)
             } else {
-                if let prompt = prontoDetailNonblank(detail.firstPrompt) {
-                    promptBubble(text: prompt, at: nil)
+                latestOutputCard(reply: fallbackReply ?? prontoDetailNonblank(detail.lastReply), at: detail.activity.lastMessageAt)
+            }
+
+            if latestAssistant != nil, let fallbackReply {
+                latestOutputCard(reply: fallbackReply, at: detail.activity.lastMessageAt)
+            }
+
+            ForEach(errorEntries) { entry in
+                errorCard(entry)
+            }
+
+            if !earlierAssistants.isEmpty {
+                earlierUpdatesDisclosure(earlierAssistants)
+            }
+
+            if !unattachedToolImages.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ProntoDetailHeading(title: "Screenshots & Images", icon: "photo.on.rectangle")
+                    ProntoTaskMediaGallery(
+                        images: unattachedToolImages,
+                        hostId: detail.hostId,
+                        taskId: detail.id,
+                        isInteractive: isInteractive
+                    )
                 }
-                latestOutputCard(reply: prontoDetailNonblank(detail.lastReply), at: detail.activity.lastMessageAt)
+                .prontoDetailSurface()
+                .accessibilityIdentifier("pronto.detail.toolScreenshots")
             }
 
             ProntoTaskWorkSummary(state: state, work: detail.workSummary, isInteractive: isInteractive)
-        }
-    }
 
-    private var outputEntries: [TimelineEntry] {
-        detail.timeline.filter { entry in
-            guard prontoDetailNonblank(entry.text) != nil else { return false }
-            switch entry.kind {
-            case .user, .assistant, .error:
-                return true
-            case .tool, .plan, .checklist:
-                return false
+            if !steeringComments.isEmpty || isInteractive {
+                steeringCommentsCard(steeringComments)
             }
         }
     }
 
-    @ViewBuilder
-    private func outputEntryCard(_ entry: TimelineEntry, isLatestAssistant: Bool) -> some View {
-        if let text = prontoDetailNonblank(entry.text) {
-            switch entry.kind {
-            case .user:
-                promptBubble(text: text, at: entry.at)
-            case .assistant:
-                let title: LocalizedStringKey = isLatestAssistant ? "Latest Output" : "Agent Output"
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        ProntoDetailHeading(title: title, icon: "text.bubble")
-                        Spacer(minLength: 4)
-                        Text(entry.at, format: .dateTime.hour().minute())
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(RelayColors.inkSecondary)
-                        if isInteractive {
-                            ProntoDetailCopyButton(
-                                title: isLatestAssistant ? "Copy latest reply" : "Copy output",
-                                value: text
-                            )
-                        }
-                    }
-                    let markdown = ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
-                    if isLatestAssistant {
-                        markdown.accessibilityIdentifier("pronto.detail.latestReply")
-                    } else {
-                        markdown
-                    }
-                }
-                .prontoDetailSurface()
-            case .error:
-                let dark = colorScheme == .dark
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Label("Error", systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(RelayColors.danger)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer(minLength: 4)
-                        Text(entry.at, format: .dateTime.hour().minute())
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(RelayColors.inkSecondary)
-                    }
-                    ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RelayColors.danger.opacity(dark ? 0.14 : 0.08),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(RelayColors.danger.opacity(0.35), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            case .tool, .plan, .checklist:
-                EmptyView()
-            }
+    private var visibleUserEntries: [TimelineEntry] {
+        detail.timeline.filter {
+            $0.kind == .user && (prontoDetailNonblank($0.text) != nil || !($0.images?.isEmpty ?? true))
         }
     }
 
-    private func promptBubble(text: String, at date: Date?) -> some View {
+    private var visibleAssistantEntries: [TimelineEntry] {
+        detail.timeline.filter {
+            $0.kind == .assistant && (prontoDetailNonblank($0.text) != nil || !($0.images?.isEmpty ?? true))
+        }
+    }
+
+    private var visibleErrorEntries: [TimelineEntry] {
+        detail.timeline.filter {
+            $0.kind == .error && prontoDetailNonblank($0.text) != nil
+        }
+    }
+
+    private var unattachedToolImages: [TimelineImage] {
+        var seen = Set((visibleUserEntries + visibleAssistantEntries).flatMap { $0.images ?? [] }.map(\.id))
+        var images: [TimelineImage] = []
+        for entry in detail.timeline where entry.kind == .tool || entry.kind == .plan || entry.kind == .checklist {
+            for image in entry.images ?? [] where seen.insert(image.id).inserted {
+                images.append(image)
+            }
+        }
+        return images
+    }
+
+    private func briefCard(text: String?, at date: Date?, images: [TimelineImage]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Label("Prompt", systemImage: "person")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(RelayColors.inkSecondary)
-                    .accessibilityAddTraits(.isHeader)
+                ProntoDetailHeading(title: "Task Brief", icon: "doc.text")
                 Spacer(minLength: 4)
                 if let date {
                     Text(date, format: .dateTime.hour().minute())
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(RelayColors.inkSecondary)
                 }
-                if isInteractive {
-                    ProntoDetailCopyButton(title: "Copy prompt", value: text)
+                if isInteractive, let text {
+                    ProntoDetailCopyButton(title: "Copy brief", value: text)
                 }
             }
-            ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
+            if let text {
+                ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
+            }
+            if !images.isEmpty {
+                ProntoTaskMediaGallery(
+                    images: images,
+                    hostId: detail.hostId,
+                    taskId: detail.id,
+                    isInteractive: isInteractive
+                )
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -140,10 +144,184 @@ struct ProntoTaskConversation: View {
         }
     }
 
+    private func assistantCard(_ entry: TimelineEntry, title: LocalizedStringKey, isLatest: Bool) -> some View {
+        let text = prontoDetailNonblank(entry.text)
+        let images = entry.images ?? []
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ProntoDetailHeading(title: title, icon: "text.alignleft")
+                Spacer(minLength: 4)
+                Text(entry.at, format: .dateTime.hour().minute())
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(RelayColors.inkSecondary)
+                if isInteractive, let text {
+                    ProntoDetailCopyButton(
+                        title: isLatest ? "Copy latest reply" : "Copy output",
+                        value: text
+                    )
+                }
+            }
+            if let text {
+                let markdown = ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
+                if isLatest {
+                    markdown.accessibilityIdentifier("pronto.detail.latestReply")
+                } else {
+                    markdown
+                }
+            }
+            if !images.isEmpty {
+                ProntoTaskMediaGallery(
+                    images: images,
+                    hostId: detail.hostId,
+                    taskId: detail.id,
+                    isInteractive: isInteractive
+                )
+            }
+        }
+        .prontoDetailSurface()
+    }
+
+    private func errorCard(_ entry: TimelineEntry) -> some View {
+        let dark = colorScheme == .dark
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Label("Error", systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(RelayColors.danger)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                Text(entry.at, format: .dateTime.hour().minute())
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(RelayColors.inkSecondary)
+            }
+            if let text = prontoDetailNonblank(entry.text) {
+                ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RelayColors.danger.opacity(dark ? 0.14 : 0.08),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(RelayColors.danger.opacity(0.35), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func earlierUpdatesDisclosure(_ entries: [TimelineEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion)) {
+                    showsEarlierUpdates.toggle()
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "clock.arrow.trianglehead.counterclockwise.rotate.90")
+                        .font(.caption.weight(.semibold))
+                    Text(showsEarlierUpdates ? "Hide earlier updates" : "Earlier updates (\(entries.count))")
+                        .font(.caption.weight(.semibold))
+                    Image(systemName: showsEarlierUpdates ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                }
+                .foregroundStyle(RelayColors.inkSecondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RelayColors.surfaceSunken, in: Capsule())
+                .overlay {
+                    Capsule()
+                        .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("pronto.detail.earlierUpdatesToggle")
+
+            if showsEarlierUpdates {
+                ForEach(entries) { entry in
+                    assistantCard(entry, title: "Earlier Update", isLatest: false)
+                }
+            }
+        }
+    }
+
+    private func steeringCommentsCard(_ comments: [TimelineEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                ProntoDetailHeading(title: "Steering Comments", icon: "bubble.left.and.text.bubble.right")
+                if !comments.isEmpty {
+                    Text("\(comments.count)")
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(RelayColors.inkSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(RelayColors.surfaceSunken, in: Capsule())
+                }
+                Spacer(minLength: 4)
+            }
+
+            if !comments.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(comments.enumerated()), id: \.element.id) { index, comment in
+                        if index > 0 {
+                            Divider().overlay(RelayColors.hairline)
+                        }
+                        steeringCommentRow(comment)
+                    }
+                }
+            }
+
+            if isInteractive {
+                if !comments.isEmpty {
+                    Divider().overlay(RelayColors.hairline)
+                }
+                ProntoTaskComposer(state: state, context: context, controller: controller)
+            }
+        }
+        .prontoDetailSurface()
+        .accessibilityIdentifier("pronto.detail.steeringComments")
+    }
+
+    private func steeringCommentRow(_ comment: TimelineEntry) -> some View {
+        let text = prontoDetailNonblank(comment.text)
+        let images = comment.images ?? []
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Label("You", systemImage: "person.circle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
+                Text(comment.at, format: .dateTime.hour().minute())
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(RelayColors.inkSecondary)
+                Spacer(minLength: 4)
+                if isInteractive, let text {
+                    ProntoDetailCopyButton(title: "Copy comment", value: text)
+                }
+            }
+
+            if let text {
+                ProntoDetailMarkdown(source: text, isSelectable: isInteractive)
+            }
+
+            if !images.isEmpty {
+                ProntoTaskMediaGallery(
+                    images: images,
+                    hostId: detail.hostId,
+                    taskId: detail.id,
+                    isInteractive: isInteractive
+                )
+            }
+        }
+    }
+
     private func latestOutputCard(reply: String?, at date: Date?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                ProntoDetailHeading(title: "Latest Output", icon: "text.bubble")
+                ProntoDetailHeading(title: "Latest Output", icon: "text.alignleft")
                 Spacer(minLength: 4)
                 if let date {
                     Text(date, format: .dateTime.hour().minute())
@@ -204,7 +382,21 @@ struct ProntoTaskFiles: View {
     let isInteractive: Bool
 
     var body: some View {
+        let images = allTimelineImages
         VStack(alignment: .leading, spacing: 14) {
+            if !images.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ProntoDetailHeading(title: "Produced Images", icon: "photo.on.rectangle")
+                    ProntoTaskMediaGallery(
+                        images: images,
+                        hostId: detail.hostId,
+                        taskId: detail.id,
+                        isInteractive: isInteractive
+                    )
+                }
+                .prontoDetailSurface()
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 ProntoDetailHeading(title: "Changed Files", icon: "doc.on.doc")
                 Text("Recorded on \(hostName). Local file contents aren’t available here.")
@@ -231,6 +423,17 @@ struct ProntoTaskFiles: View {
                 }
             }
         }
+    }
+
+    private var allTimelineImages: [TimelineImage] {
+        var seen = Set<String>()
+        var result: [TimelineImage] = []
+        for entry in detail.timeline {
+            for image in entry.images ?? [] where seen.insert(image.id).inserted {
+                result.append(image)
+            }
+        }
+        return result
     }
 }
 

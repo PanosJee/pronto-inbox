@@ -1,7 +1,8 @@
 import type { PluginHandlerContext } from '@getpaseo/plugin/server';
 import { z } from 'zod';
 import { idPattern } from '../shared/wire.js';
-import { foldWork, projectTimeline } from './work.js';
+import { extractEntryMediaCandidates, type MediaRegistry } from './media.js';
+import { foldWork, projectTimeline, visibleEntries } from './work.js';
 
 export type Paseo = PluginHandlerContext['paseo'];
 export type AgentHandle = ReturnType<Paseo['agents']['ref']>;
@@ -141,6 +142,8 @@ export function projectFeed(input: {
         waitingSince: topPermission?.requestedAt, contextUsageRatio: contextRatio(agent), subtaskCounts,
         parentId: parents.get(agent.id), isSubagentReadOnly: false, unread, topPermission,
         lastError: agent.lastError,
+        linesAdded: count(workspace?.diffStat?.additions),
+        linesRemoved: count(workspace?.diffStat?.deletions),
       }, pending, activity: agent.updatedAt,
     } as const;
   }
@@ -329,11 +332,12 @@ export function createProjector(options: { hostId: string; changed: (feed: Feed)
 }
 
 export async function projectDetail(agent: AgentHandle, state: ReturnType<ReturnType<typeof createProjector>['current']>,
-  workspace: Workspace | undefined, git: (cwd: string) => Promise<{branch?: string}>) {
+  workspace: Workspace | undefined, git: (cwd: string) => Promise<{branch?: string}>, media?: MediaRegistry) {
   const node = state.nodes.get(agent.id);
   const snapshot = state.entries.get(agent.id)?.agent;
   if (!node || !snapshot) return undefined;
-  const [tail, gitStatus] = await Promise.all([agent.timeline.refetch({ direction: 'tail', limit: 1, wholeTurns: true }), git(workspace?.workspaceDirectory ?? snapshot.cwd)]);
+  const workspaceDir = workspace?.workspaceDirectory ?? snapshot.cwd;
+  const [tail, gitStatus] = await Promise.all([agent.timeline.refetch({ direction: 'tail', limit: 1, wholeTurns: true }), git(workspaceDir)]);
   if (tail.error) throw new Error('Paseo timeline unavailable.');
   const rows = [...tail.entries];
   let page = tail;
@@ -351,6 +355,18 @@ export async function projectDetail(agent: AgentHandle, state: ReturnType<Return
   }
   if (page !== tail) rows.reverse();
   const timeline = projectTimeline(rows);
+  if (media) {
+    const visible = visibleEntries(rows);
+    const byId = new Map(visible.map((entry) => [`entry-${entry.seqStart}`, entry]));
+    for (const row of timeline) {
+      const raw = byId.get(row.id);
+      if (!raw) continue;
+      const candidates = extractEntryMediaCandidates(raw);
+      if (!candidates.length) continue;
+      const images = await media.registerEntryMedia(agent.id, candidates, workspaceDir);
+      if (images.length) row.images = images;
+    }
+  }
   const started = node.summary.turnStartedAt, ended = node.summary.turnEndedAt;
   const pr = workspace?.githubRuntime?.pullRequest;
   const labels = new Map(Object.entries(snapshot.labels).filter(([name]) => name.length > 0).map(([name, color]) => [name, { name, color }]));

@@ -101,8 +101,8 @@ public struct ProntoFleetSidebarView: View {
         .buttonStyle(.plain)
         .listRowBackground(
             isSelected
-                ? RoundedRectangle(cornerRadius: 8, style: .continuous).fill(RelayColors.lavenderMist)
-                : RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.clear)
+                ? Capsule().fill(RelayColors.lavenderMist)
+                : Capsule().fill(Color.clear)
         )
         .accessibilityLabel("\(title), \(count) \(count == 1 ? "task" : "tasks")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -139,8 +139,8 @@ public struct ProntoFleetSidebarView: View {
         .buttonStyle(.plain)
         .listRowBackground(
             isSelected
-                ? RoundedRectangle(cornerRadius: 8, style: .continuous).fill(RelayColors.lavenderMist)
-                : RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.clear)
+                ? Capsule().fill(RelayColors.lavenderMist)
+                : Capsule().fill(Color.clear)
         )
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("pronto.sidebar.allHosts")
@@ -180,8 +180,8 @@ public struct ProntoFleetSidebarView: View {
         .buttonStyle(.plain)
         .listRowBackground(
             isSelected
-                ? RoundedRectangle(cornerRadius: 8, style: .continuous).fill(RelayColors.lavenderMist)
-                : RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.clear)
+                ? Capsule().fill(RelayColors.lavenderMist)
+                : Capsule().fill(Color.clear)
         )
         .contextMenu {
             Button {

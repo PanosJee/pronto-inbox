@@ -19,8 +19,11 @@ public struct ProntoFoldedTriageDeck: View {
     private let showsLaneTabs: Bool
     private let showsInspectButton: Bool
     private let showsDetailInlineHint: Bool
+    private let showsToolbarActions: Bool
     private let onSelectTask: (ProntoTaskKey) -> Void
     private let onShowHosts: () -> Void
+    private let onNewTask: () -> Void
+    private let onSearch: () -> Void
 
     public init(
         item: ProntoFeedItem?,
@@ -29,8 +32,11 @@ public struct ProntoFoldedTriageDeck: View {
         showsLaneTabs: Bool = true,
         showsInspectButton: Bool = true,
         showsDetailInlineHint: Bool = true,
+        showsToolbarActions: Bool = true,
         onSelectTask: @escaping (ProntoTaskKey) -> Void,
-        onShowHosts: @escaping () -> Void
+        onShowHosts: @escaping () -> Void,
+        onNewTask: @escaping () -> Void = {},
+        onSearch: @escaping () -> Void = {}
     ) {
         self.item = item
         self.queueCount = queueCount
@@ -38,8 +44,11 @@ public struct ProntoFoldedTriageDeck: View {
         self.showsLaneTabs = showsLaneTabs
         self.showsInspectButton = showsInspectButton
         self.showsDetailInlineHint = showsDetailInlineHint
+        self.showsToolbarActions = showsToolbarActions
         self.onSelectTask = onSelectTask
         self.onShowHosts = onShowHosts
+        self.onNewTask = onNewTask
+        self.onSearch = onSearch
     }
 
     private var laneCounts: LaneCounts {
@@ -95,24 +104,31 @@ public struct ProntoFoldedTriageDeck: View {
         .navigationTitle(selectedHostName ?? "Inbox")
         .navigationSubtitle(Text(queueCount == 0 ? "All caught up" : "^[\(queueCount) task](inflect: true)"))
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         #endif
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    Task { await services.refreshFleet(hostId: services.selectedHostId) }
-                } label: {
-                    Label("Refresh Fleet", systemImage: "arrow.clockwise")
-                        .symbolEffect(.rotate, isActive: services.isRefreshing)
-                }
-                .disabled(services.isRefreshing)
-                .accessibilityIdentifier("pronto.feed.refreshButton")
+            if showsToolbarActions {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("New Task", systemImage: "plus", action: onNewTask)
+                        .keyboardShortcut("n")
+                        .accessibilityIdentifier("pronto.inbox.newTaskButton")
 
-                ProntoInboxActions(
-                    scopedHostId: services.selectedHostId,
-                    onSelectTask: onSelectTask,
-                    onShowHosts: onShowHosts
-                )
+                    Button {
+                        Task { await services.refreshFleet(hostId: services.selectedHostId) }
+                    } label: {
+                        Label("Refresh Fleet", systemImage: "arrow.clockwise")
+                            .symbolEffect(.rotate, isActive: services.isRefreshing)
+                    }
+                    .disabled(services.isRefreshing)
+                    .accessibilityIdentifier("pronto.feed.refreshButton")
+
+                    ProntoInboxActions(
+                        scopedHostId: services.selectedHostId,
+                        onNewTask: onNewTask,
+                        onSearch: onSearch,
+                        onShowHosts: onShowHosts
+                    )
+                }
             }
         }
     }
@@ -132,10 +148,18 @@ public struct ProntoFoldedTriageDeck: View {
                 } label: {
                     Label("Details", systemImage: "arrow.up.left.and.arrow.down.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Capsule())
+                        .foregroundStyle(RelayColors.inkPrimary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background {
+                            Capsule()
+                                .fill(RelayColors.surface)
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                                }
+                        }
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("pronto.folded.openDetailButton")
@@ -263,6 +287,9 @@ public struct ProntoFoldedTriageDeck: View {
     @ViewBuilder
     private var laneTabsBar: some View {
         let strip = HStack(spacing: 6) {
+            if services.hosts.count > 1 {
+                hostFilterMenu
+            }
             ForEach(ProntoFeedLane.triageLanes, id: \.self) { lane in
                 laneTabButton(for: lane)
             }
@@ -321,6 +348,10 @@ public struct ProntoFoldedTriageDeck: View {
                 } else {
                     Capsule()
                         .fill(RelayColors.surfaceSunken.opacity(0.82))
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                        }
                 }
             }
         }
@@ -328,6 +359,75 @@ public struct ProntoFoldedTriageDeck: View {
         .frame(minHeight: 40)
         .animation(RelayMotion.spring(RelayMotion.laneSwitch, reduceMotion: reduceMotion), value: activeLane)
         .accessibilityIdentifier("pronto.feed.laneTab.\(lane.rawValue)")
+    }
+
+    private var hostFilterMenu: some View {
+        let sortedHosts = HostReachabilityPresentation.sortHosts(
+            services.hosts,
+            verifiedSeedHostId: services.verifiedSeedHost?.hostId,
+            reachabilityByHost: services.reachabilityByHost
+        )
+
+        return Menu {
+            Button {
+                services.selectedHostId = nil
+            } label: {
+                if services.selectedHostId == nil {
+                    Label("All Hosts (\(services.hosts.count))", systemImage: "checkmark")
+                } else {
+                    Text("All Hosts (\(services.hosts.count))")
+                }
+            }
+
+            Divider()
+
+            ForEach(sortedHosts) { host in
+                let presentation = HostReachabilityPresentation(
+                    host: host,
+                    reachability: services.reachabilityByHost[host.hostId]
+                )
+                Button {
+                    services.selectedHostId = host.hostId
+                } label: {
+                    if services.selectedHostId == host.hostId {
+                        Label("\(host.hostname) · \(presentation.shortLabel)", systemImage: "checkmark")
+                    } else {
+                        Label("\(host.hostname) · \(presentation.shortLabel)", systemImage: presentation.systemImage)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "desktopcomputer")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
+                Text(selectedHostName ?? "All Hosts")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkPrimary)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                Capsule()
+                    .fill(RelayColors.surface)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(
+                                selectedHostName == nil ? RelayColors.hairline : Color.accentColor.opacity(0.45),
+                                lineWidth: 1
+                            )
+                    }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Filter by host")
+        .accessibilityValue(selectedHostName ?? "All Hosts")
+        .accessibilityIdentifier("pronto.feed.hostFilterMenu")
     }
 }
 
@@ -655,18 +755,19 @@ struct ProntoFoldedQuestionPanel: View {
                     .foregroundStyle(RelayColors.inkPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .frame(minHeight: 42)
             .background(
                 isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.10) : RelayColors.surfaceSunken,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                in: Capsule()
             )
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                Capsule()
                     .strokeBorder(isSelected ? Color.accentColor.opacity(0.65) : RelayColors.hairline, lineWidth: isSelected ? 1.5 : 1)
                     .allowsHitTesting(false)
             }
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .disabled(isBusy)

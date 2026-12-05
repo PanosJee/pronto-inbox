@@ -48,6 +48,8 @@ public struct TaskSummary: Codable, Equatable, Identifiable, Sendable {
     public let unread: Bool
     public var topPermission: PendingPermission?
     public let lastError: String?
+    public let linesAdded: Int?
+    public let linesRemoved: Int?
 
     public init(
         id: String, hostId: String, lane: Lane, status: Status, failed: Bool, title: String,
@@ -56,7 +58,8 @@ public struct TaskSummary: Codable, Equatable, Identifiable, Sendable {
         thinkingLevel: String? = nil, mode: String? = nil, turnStartedAt: Date? = nil,
         turnEndedAt: Date? = nil, waitingSince: Date? = nil, contextUsageRatio: Double? = nil,
         planSummary: PlanSummary? = nil, subtaskCounts: SubtaskCounts, parentId: String? = nil,
-        isSubagentReadOnly: Bool, unread: Bool, topPermission: PendingPermission? = nil, lastError: String? = nil
+        isSubagentReadOnly: Bool, unread: Bool, topPermission: PendingPermission? = nil, lastError: String? = nil,
+        linesAdded: Int? = nil, linesRemoved: Int? = nil
     ) {
         self.id = id
         self.hostId = hostId
@@ -83,6 +86,8 @@ public struct TaskSummary: Codable, Equatable, Identifiable, Sendable {
         self.unread = unread
         self.topPermission = topPermission
         self.lastError = lastError
+        self.linesAdded = linesAdded
+        self.linesRemoved = linesRemoved
     }
 }
 
@@ -207,6 +212,22 @@ public struct WorkSummary: Codable, Equatable, Sendable {
     public let files: [FileChange]
 }
 
+public struct TimelineImage: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public let mediaPath: String
+    public let mimeType: String
+    public let alt: String?
+    public let filename: String?
+
+    public init(id: String, mediaPath: String, mimeType: String, alt: String? = nil, filename: String? = nil) {
+        self.id = id
+        self.mediaPath = mediaPath
+        self.mimeType = mimeType
+        self.alt = alt
+        self.filename = filename
+    }
+}
+
 public struct TimelineEntry: Codable, Equatable, Identifiable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case user, assistant, tool, plan, checklist, error
@@ -219,4 +240,19 @@ public struct TimelineEntry: Codable, Equatable, Identifiable, Sendable {
     public let text: String?
     public let diff: String?
     public let status: String?
+    public let images: [TimelineImage]?
+
+    public init(
+        id: String, at: Date, kind: Kind, title: String? = nil,
+        text: String? = nil, diff: String? = nil, status: String? = nil, images: [TimelineImage]? = nil
+    ) {
+        self.id = id
+        self.at = at
+        self.kind = kind
+        self.title = title
+        self.text = text
+        self.diff = diff
+        self.status = status
+        self.images = images
+    }
 }

@@ -35,6 +35,10 @@ func rejectsIDsOutsideTheWireGrammar(ID: String) async throws {
         _ = try await client.taskDetail(taskId: ID)
         Issue.record("Accepted invalid resource ID \(ID)")
     } catch ProntoClientError.invalidIdentifier {}
+    do {
+        _ = try await client.taskMedia(taskId: "task-1", mediaId: ID)
+        Issue.record("Accepted invalid media ID \(ID)")
+    } catch ProntoClientError.invalidIdentifier {}
 }
 
 @Test func parserFramesAcrossEveryByteAndRejectsAnIDResetWithinOneConnection() throws {

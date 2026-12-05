@@ -57,7 +57,7 @@ final class ProntoTaskDetailCoordinator {
 final class ProntoTaskDetailState {
     enum Section: String, CaseIterable {
         case info = "Info"
-        case messages = "Messages"
+        case messages = "Summary"
         case files = "Files"
     }
 

@@ -23,11 +23,11 @@ struct ProntoInboxSearchSheet: View {
                         .focused($searchFocused)
                         .accessibilityIdentifier("pronto.inbox.searchField")
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(RelayColors.surfaceSunken, in: Capsule())
                 .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    Capsule()
                         .strokeBorder(RelayColors.hairline, lineWidth: 1)
                         .allowsHitTesting(false)
                 }

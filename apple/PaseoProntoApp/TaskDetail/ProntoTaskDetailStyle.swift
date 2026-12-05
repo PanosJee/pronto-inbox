@@ -66,13 +66,24 @@ struct ProntoDetailCopyButton: View {
         } label: {
             Label(copied ? "Copied" : title, systemImage: copied ? "checkmark" : "document.on.document")
                 .labelStyle(.iconOnly)
-                .font(.subheadline.weight(.medium))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(copied ? RelayColors.review : RelayColors.inkSecondary)
                 .contentTransition(.symbolEffect(.replace.downUp))
+                .frame(width: 30, height: 30)
+                .background(
+                    copied ? RelayColors.review.opacity(0.14) : RelayColors.surfaceSunken,
+                    in: Circle()
+                )
+                .overlay {
+                    Circle()
+                        .strokeBorder(copied ? RelayColors.review.opacity(0.35) : RelayColors.hairline, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
                 .frame(minWidth: 44, minHeight: 44)
-                .contentShape(.rect)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .buttonBorderShape(.circle)
         .sensoryFeedback(.success, trigger: copied)
         .help(title)
     }

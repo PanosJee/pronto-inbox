@@ -10,6 +10,7 @@ import { createDeviceStore } from './device-store.js';
 import { createDiscovery, type Host } from './discovery.js';
 import { createGitStatus } from './git.js';
 import { createBridgeHttp, HttpError } from './http.js';
+import { createMediaRegistry } from './media.js';
 import { createProjector, parentKey, projectDetail, projectPermission, type Paseo } from './projector.js';
 import type { PushDispatcher } from './push-dispatcher.js';
 import { createTaskCreation } from './task-creation.js';
@@ -29,6 +30,7 @@ export function contribute(server: PluginServerContext, composition: Composition
   const store = createDeviceStore(join(home, 'pronto-bridge', 'devices.json'));
   const git = createGitStatus();
   const stop = createLocalStop(home);
+  const media = createMediaRegistry();
   const abort = new AbortController();
   let paseoVersion = 'unknown';
   void execCommand('paseo', ['--version'], { timeout: 2500, maxBuffer: 4096, signal: abort.signal }).then(({ stdout }) => {
@@ -167,7 +169,15 @@ export function contribute(server: PluginServerContext, composition: Composition
         async detail(id) {
           const { state, agent } = localAgent(id);
           const snapshot = state.entries.get(id)?.agent;
-          return projectDetail(agent, state, projector.workspace(snapshot?.workspaceId), git);
+          return projectDetail(agent, state, projector.workspace(snapshot?.workspaceId), git, media);
+        },
+        async media(taskId, mediaId) {
+          if (!media.hasTask(taskId)) {
+            const { state, agent } = localAgent(taskId);
+            const snapshot = state.entries.get(taskId)?.agent;
+            await projectDetail(agent, state, projector.workspace(snapshot?.workspaceId), git, media);
+          }
+          return media.readTaskMedia(taskId, mediaId);
         },
         async action(id, action) {
           const { state, agent } = localAgent(id);

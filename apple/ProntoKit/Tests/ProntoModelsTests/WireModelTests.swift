@@ -241,3 +241,42 @@ func wireDatesAcceptWholeAndFractionalSeconds(timestamp: String) throws {
     )
     #expect(freeText.binaryMode == nil)
 }
+
+@Test func timelineEntryDecodesWithAndWithoutImages() throws {
+    let decoder = ProntoJSON.decoder()
+    let bareJSON = #"{"id":"e-1","at":"2026-12-04T10:00:00Z","kind":"assistant","text":"Done."}"#
+    let bare = try decoder.decode(TimelineEntry.self, from: Data(bareJSON.utf8))
+    #expect(bare.images == nil)
+
+    let withImagesJSON = """
+    {"id":"e-2","at":"2026-12-04T10:00:00Z","kind":"assistant","text":"Screenshot ready",\
+    "images":[{"id":"img-1","mediaPath":"/v1/tasks/task-1/media/img-1","mimeType":"image/png","alt":"Duo shot","filename":"duo.png"}]}
+    """
+    let withImages = try decoder.decode(TimelineEntry.self, from: Data(withImagesJSON.utf8))
+    let image = try #require(withImages.images?.first)
+    #expect(image.id == "img-1")
+    #expect(image.mediaPath == "/v1/tasks/task-1/media/img-1")
+    #expect(image.mimeType == "image/png")
+    #expect(image.alt == "Duo shot")
+    #expect(image.filename == "duo.png")
+}
+
+@Test func taskSummaryDecodesOptionalDiffLineCounts() throws {
+    let decoder = ProntoJSON.decoder()
+    let baseJSON = """
+    {"id":"t-1","hostId":"h-1","lane":"running","status":"running","failed":false,"title":"Fix nav",\
+    "subtaskCounts":{"running":0,"waiting":0,"failed":0,"done":0},"isSubagentReadOnly":false,"unread":true}
+    """
+    let bare = try decoder.decode(TaskSummary.self, from: Data(baseJSON.utf8))
+    #expect(bare.linesAdded == nil)
+    #expect(bare.linesRemoved == nil)
+
+    let withStatsJSON = """
+    {"id":"t-2","hostId":"h-1","lane":"running","status":"running","failed":false,"title":"Checkout",\
+    "linesAdded":248,"linesRemoved":61,\
+    "subtaskCounts":{"running":0,"waiting":0,"failed":0,"done":0},"isSubagentReadOnly":false,"unread":false}
+    """
+    let withStats = try decoder.decode(TaskSummary.self, from: Data(withStatsJSON.utf8))
+    #expect(withStats.linesAdded == 248)
+    #expect(withStats.linesRemoved == 61)
+}

@@ -184,19 +184,19 @@ struct ProntoTaskPermissionControls: View {
                 Spacer(minLength: 0)
             }
             .font(.subheadline.weight(selected ? .semibold : .regular))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(minHeight: 46)
             .background(
                 selected ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.10) : RelayColors.surfaceSunken,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                in: Capsule()
             )
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                Capsule()
                     .strokeBorder(selected ? Color.accentColor.opacity(0.65) : RelayColors.hairline, lineWidth: selected ? 1.5 : 1)
                     .allowsHitTesting(false)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -262,86 +262,65 @@ struct ProntoTaskComposer: View {
         let canSubmit = reason == nil && !controller.isPending(for: state.key) && prontoDetailNonblank(state.draft) != nil
         let isLocked = task?.isSubagentReadOnly == true || task?.lane == .archived || task?.status == .archived
 
-        VStack(alignment: .leading, spacing: 6) {
-            let pill = HStack(alignment: .bottom, spacing: 8) {
-                TextField(steering ? "Steer this turn…" : "Quick reply…", text: $state.draft, axis: .vertical)
-                    .font(.callout)
-                    .foregroundStyle(RelayColors.inkPrimary)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...4)
-                    .padding(.leading, 14)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 44)
-                    .disabled(isLocked)
-                    .accessibilityIdentifier("pronto.detail.replyDraft")
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label(steering ? "Steer Active Turn" : "Add Comment", systemImage: "text.badge.plus")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
+                Spacer(minLength: 4)
+                Text(steering ? "Guides running turn" : "Steers next turn")
+                    .font(.caption2)
+                    .foregroundStyle(RelayColors.inkSecondary)
+            }
+
+            TextField(
+                steering ? "Add guidance to steer this turn…" : "Add a comment to steer this session…",
+                text: $state.draft,
+                axis: .vertical
+            )
+            .font(.callout)
+            .foregroundStyle(RelayColors.inkPrimary)
+            .textFieldStyle(.plain)
+            .lineLimit(2...6)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .disabled(isLocked)
+            .accessibilityIdentifier("pronto.detail.replyDraft")
+
+            HStack(spacing: 8) {
+                if let reason {
+                    Label(reason, systemImage: "lock")
+                        .font(.caption)
+                        .foregroundStyle(RelayColors.inkSecondary)
+                } else if isSending {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Posting…")
+                            .font(.caption)
+                            .foregroundStyle(RelayColors.inkSecondary)
+                    }
+                    .contentTransition(.opacity)
+                }
+
+                Spacer(minLength: 4)
 
                 Button(action: send) {
-                    Image(systemName: isSending ? "ellipsis" : "arrow.up")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(canSubmit ? Color(red: 1, green: 0.992, blue: 0.976) : RelayColors.inkSecondary.opacity(0.65))
-                        .frame(width: 34, height: 34)
-                        .background(
-                            canSubmit ? RelayColors.primaryButtonFill : RelayColors.surfaceSunken,
-                            in: Circle()
-                        )
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Circle())
+                    Label(steering ? "Steer Turn" : "Post Comment", systemImage: "paperplane.fill")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(RelayPrimaryButtonStyle(compact: true))
                 .disabled(!canSubmit)
-                .padding(.trailing, 4)
-                .accessibilityLabel(steering ? "Send steering message" : "Send reply")
+                .accessibilityLabel(steering ? "Send steering message" : "Post steering comment")
                 .accessibilityIdentifier("pronto.detail.replySend")
-            }
-
-            Group {
-                #if os(iOS)
-                if !reduceTransparency {
-                    pill
-                        .glassEffect(
-                            .regular.tint(RelayColors.surface.opacity(colorScheme == .dark ? 0.65 : 0.72)).interactive(),
-                            in: .rect(cornerRadius: 24)
-                        )
-                } else {
-                    fallbackSurface(pill)
-                }
-                #else
-                fallbackSurface(pill)
-                #endif
-            }
-
-            if let reason {
-                Label(reason, systemImage: "lock")
-                    .font(.caption)
-                    .foregroundStyle(RelayColors.inkSecondary)
-                    .padding(.horizontal, 6)
-            } else if isSending {
-                Text("Sending…")
-                    .font(.caption)
-                    .foregroundStyle(RelayColors.inkSecondary)
-                    .padding(.horizontal, 6)
-                    .contentTransition(.opacity)
             }
         }
         .animation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion), value: canSubmit)
         .sensoryFeedback(.success, trigger: sentCue)
-        .frame(maxWidth: 720)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func fallbackSurface<Content: View>(_ content: Content) -> some View {
-        content
-            .background(RelayColors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(RelayColors.hairline, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            .shadow(
-                color: colorScheme == .light ? Color.black.opacity(0.08) : .clear,
-                radius: 10,
-                y: 4
-            )
     }
 
     private func send() {

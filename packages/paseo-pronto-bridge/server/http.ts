@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { z } from 'zod';
 import { createTaskRequest, deviceRegistration, idPattern, permissionResponse, taskAction, taskCreationWorkspaceId, type DeviceRegistration, type PermissionResponse, type TaskAction } from '../shared/wire.js';
 import type { Host } from './discovery.js';
+import type { MediaPayload } from './media.js';
 import type { Feed, PendingPermission } from './projector.js';
 import type { TaskCreationService } from './task-creation.js';
 
@@ -32,6 +33,7 @@ export interface HttpOptions {
   hosts(): unknown;
   feed(): Feed;
   detail(id: string): Promise<unknown>;
+  media?(taskId: string, mediaId: string): Promise<MediaPayload | undefined>;
   taskCreation: TaskCreationService;
   action(id: string, action: TaskAction): Promise<void>;
   permission(id: string, response: PermissionResponse): Promise<void>;
@@ -137,6 +139,22 @@ export function createBridgeHttp(options: HttpOptions) {
           workspaceId = value;
         }
         return sendJson(res, 200, await options.taskCreation.options(workspaceId));
+      }
+      const mediaMatch = /^\/v1\/tasks\/([^/]+)\/media\/([^/]+)$/.exec(path ?? '');
+      if (mediaMatch) {
+        const taskId = routeId(mediaMatch[1]!);
+        const mediaId = routeId(mediaMatch[2]!);
+        const payload = await options.media?.(taskId, mediaId);
+        if (!payload) throw new HttpError(404, 'media_not_found', 'Task media not found.');
+        res.writeHead(200, {
+          'Content-Type': payload.mimeType,
+          'Content-Length': String(payload.data.length),
+          'Cache-Control': 'private, max-age=300',
+          'Content-Disposition': 'inline',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(payload.data);
+        return;
       }
       const task = /^\/v1\/tasks\/([^/]+)$/.exec(path ?? '')?.[1];
       if (task) return sendJson(res, 200, await options.detail(routeId(task)));

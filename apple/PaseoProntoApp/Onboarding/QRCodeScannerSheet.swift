@@ -24,6 +24,8 @@ struct QRCodeScannerSheet: View {
                         Text("You can enter the bridge address instead.")
                     } actions: {
                         Button("Enter Manually") { dismiss() }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
                     }
                 } else if authorization == .notDetermined {
                     ContentUnavailableView {
@@ -38,6 +40,7 @@ struct QRCodeScannerSheet: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
                     }
                 } else if authorization != .authorized {
                     ContentUnavailableView {
@@ -48,8 +51,11 @@ struct QRCodeScannerSheet: View {
                         if authorization == .denied, let settings = URL(string: UIApplication.openSettingsURLString) {
                             Button("Open Settings") { openURL(settings) }
                                 .buttonStyle(.borderedProminent)
+                                .buttonBorderShape(.capsule)
                         }
                         Button("Enter Manually") { dismiss() }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
                     }
                 } else {
                     CameraQRScanner(onScan: { payload in

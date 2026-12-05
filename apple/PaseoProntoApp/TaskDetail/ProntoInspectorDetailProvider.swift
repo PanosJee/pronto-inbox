@@ -56,22 +56,42 @@ private struct ProntoTaskInspector: View {
             switch context.presentation {
             case .full:
                 readingPane
-                    .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { feedbackDock }
                     .navigationTitle(navigationTitleText)
                     .navigationSubtitle(context.hostName)
                     #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
                     #endif
                     .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
-                            taskMenu
+                        if let appActions = context.appToolbarActions {
+                            ToolbarItemGroup(placement: .primaryAction) {
+                                Button("New Task", systemImage: "plus", action: appActions.onNewTask)
+                                    .keyboardShortcut("n")
+                                    .accessibilityIdentifier("pronto.inbox.newTaskButton")
+
+                                Button {
+                                    Task { await services.refreshFleet(hostId: services.selectedHostId) }
+                                } label: {
+                                    Label("Refresh Fleet", systemImage: "arrow.clockwise")
+                                        .symbolEffect(.rotate, isActive: services.isRefreshing)
+                                }
+                                .keyboardShortcut("r")
+                                .disabled(services.isRefreshing)
+                                .accessibilityIdentifier("pronto.feed.refreshButton")
+
+                                taskMenu
+                            }
+                        } else {
+                            ToolbarItem(placement: .primaryAction) {
+                                taskMenu
+                            }
                         }
                     }
             case .foldedPrimary:
                 readingPane
             case .foldedSecondary:
                 controlsPane
-                    .safeAreaInset(edge: .bottom, spacing: 0) { dock }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { feedbackDock }
             }
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
@@ -144,7 +164,13 @@ private struct ProntoTaskInspector: View {
                 sectionPicker
                 switch state.visibleSection {
                 case .messages:
-                    ProntoTaskConversation(state: state, detail: detail, isInteractive: true)
+                    ProntoTaskConversation(
+                        state: state,
+                        context: context,
+                        controller: controller,
+                        detail: detail,
+                        isInteractive: true
+                    )
                     ProntoTaskUsageCard(usage: detail.usage, fallbackRatio: detail.summary.contextUsageRatio)
                     ProntoTaskActivityCard(activity: detail.activity)
                 case .files:
@@ -248,6 +274,8 @@ private struct ProntoTaskInspector: View {
                 if state.visibleSection == .messages, let detail = state.detail {
                     foldedDisclosures(detail)
                 }
+                ProntoTaskComposer(state: state, context: context, controller: controller)
+                    .prontoDetailSurface()
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
@@ -439,7 +467,7 @@ private struct ProntoTaskInspector: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("pronto.detail.section.\(section.rawValue.lowercased())")
+                    .accessibilityIdentifier("pronto.detail.section.\(section == .messages ? "messages" : section.rawValue.lowercased())")
                 }
             }
         }
@@ -454,7 +482,14 @@ private struct ProntoTaskInspector: View {
         if let detail = state.detail {
             switch state.visibleSection {
             case .info: ProntoTaskInfo(context: context, detail: detail, isInteractive: isFull)
-            case .messages: ProntoTaskConversation(state: state, detail: detail, isInteractive: isFull)
+            case .messages:
+                ProntoTaskConversation(
+                    state: state,
+                    context: context,
+                    controller: controller,
+                    detail: detail,
+                    isInteractive: isFull
+                )
             case .files: ProntoTaskFiles(detail: detail, hostName: context.hostName, isInteractive: isFull)
             }
         } else if state.isLoading && state.staleReason(in: context) == nil {
@@ -469,10 +504,12 @@ private struct ProntoTaskInspector: View {
         }
     }
 
-    @ViewBuilder private var dock: some View {
-        if task != nil {
+    @ViewBuilder private var feedbackDock: some View {
+        let feedback = controller.feedbackMessage(for: state.key, services: services)
+        let pending = controller.pendingAction(for: state.key)
+        if task != nil, feedback != nil || (pending != nil && pending != .replying) {
             VStack(spacing: 6) {
-                if let feedback = controller.feedbackMessage(for: state.key, services: services) {
+                if let feedback {
                     Label(feedback.message, systemImage: feedback.isError ? "exclamationmark.circle" : "info.circle")
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(feedback.isError ? palette.destructive : RelayColors.inkSecondary)
@@ -488,7 +525,7 @@ private struct ProntoTaskInspector: View {
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                         .accessibilityIdentifier("pronto.detail.actionFeedback")
                 }
-                if let pending = controller.pendingAction(for: state.key), pending != .replying {
+                if let pending, pending != .replying {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text(pending.label)
@@ -499,25 +536,11 @@ private struct ProntoTaskInspector: View {
                     .padding(.vertical, 6)
                     .background(RelayColors.surface, in: Capsule())
                 }
-                ProntoTaskComposer(state: state, context: context, controller: controller)
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
             .padding(.top, 10)
-            .background {
-                LinearGradient(
-                    colors: [
-                        RelayColors.canvas.opacity(0),
-                        RelayColors.canvas.opacity(0.92),
-                        RelayColors.canvas
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
-            }
-            .animation(RelayMotion.spring(RelayMotion.banner, reduceMotion: reduceMotion), value: controller.feedbackMessage(for: state.key, services: services)?.message)
+            .animation(RelayMotion.spring(RelayMotion.banner, reduceMotion: reduceMotion), value: feedback?.message)
         }
     }
 
@@ -576,6 +599,14 @@ private struct ProntoTaskInspector: View {
                         }
                     }
                 }
+            }
+            if let appActions = context.appToolbarActions {
+                ProntoInboxMenuSections(
+                    scopedHostId: services.selectedHostId,
+                    onNewTask: appActions.onNewTask,
+                    onSearch: appActions.onSearch,
+                    onShowHosts: appActions.onShowHosts
+                )
             }
         } label: {
             Label("Task Actions", systemImage: "ellipsis")

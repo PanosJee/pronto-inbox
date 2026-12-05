@@ -18,11 +18,15 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     private enum ShellSheet: Identifiable {
         case hosts
         case hostDetail(String)
+        case newTask
+        case search
 
         var id: String {
             switch self {
             case .hosts: "hosts"
             case .hostDetail(let hostId): "host-\(hostId)"
+            case .newTask: "newTask"
+            case .search: "search"
             }
         }
     }
@@ -38,6 +42,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     @State private var preferredCompactColumn: NavigationSplitViewColumn = .sidebar
     @State private var presentedSheet: ShellSheet?
     @State private var pendingAddHostAfterSheet = false
+    @State private var pendingCreatedTask: ProntoTaskKey?
     @State private var didAutoFocusInitialLane = false
     #if os(iOS)
     @State private var foldGeometry = DuoFoldGeometry.flat
@@ -96,7 +101,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
         #if os(macOS)
         true
         #else
-        !isCompactWidth && containerWidth >= 880
+        !isCompactWidth && containerWidth >= 1120
         #endif
     }
 
@@ -199,6 +204,10 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                     #if os(macOS)
                     .frame(minWidth: 480, idealWidth: 560, minHeight: 420, idealHeight: 520)
                     #endif
+                case .newTask:
+                    ProntoNewTaskSheet(scopedHostId: services.selectedHostId, onSelectTask: finishSheetWithTask)
+                case .search:
+                    ProntoInboxSearchSheet(onSelectTask: finishSheetWithTask)
                 }
             }
             .sheet(item: $actionController.activeQuestionRequest) { request in
@@ -240,9 +249,51 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     }
 
     private func handleSheetDismissed() {
-        if pendingAddHostAfterSheet {
+        if let key = pendingCreatedTask {
+            pendingCreatedTask = nil
+            selectTask(key)
+        } else if pendingAddHostAfterSheet {
             pendingAddHostAfterSheet = false
             onAddHost()
+        }
+    }
+
+    private func finishSheetWithTask(_ key: ProntoTaskKey) {
+        pendingCreatedTask = key
+        presentedSheet = nil
+    }
+
+    private var appToolbarActions: ProntoAppToolbarActions {
+        ProntoAppToolbarActions(
+            onNewTask: { presentedSheet = .newTask },
+            onSearch: { presentedSheet = .search },
+            onShowHosts: { presentedSheet = .hosts }
+        )
+    }
+
+    @ToolbarContentBuilder
+    private var appPrimaryToolbarItems: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("New Task", systemImage: "plus", action: appToolbarActions.onNewTask)
+                .keyboardShortcut("n")
+                .accessibilityIdentifier("pronto.inbox.newTaskButton")
+
+            Button {
+                Task { await services.refreshFleet(hostId: services.selectedHostId) }
+            } label: {
+                Label("Refresh Fleet", systemImage: "arrow.clockwise")
+                    .symbolEffect(.rotate, isActive: services.isRefreshing)
+            }
+            .keyboardShortcut("r")
+            .disabled(services.isRefreshing)
+            .accessibilityIdentifier("pronto.feed.refreshButton")
+
+            ProntoInboxActions(
+                scopedHostId: services.selectedHostId,
+                onNewTask: appToolbarActions.onNewTask,
+                onSearch: appToolbarActions.onSearch,
+                onShowHosts: appToolbarActions.onShowHosts
+            )
         }
     }
 
@@ -287,11 +338,19 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                     showsLaneTabs: false,
                     allowsHorizontalLaneSwipe: false,
                     showsSidebarFallbackChrome: false,
+                    showsToolbarActions: false,
+                    usesCompactListRows: true,
                     onSelectTask: { key in
                         selectTask(key)
                     },
                     onShowHosts: {
                         presentedSheet = .hosts
+                    },
+                    onNewTask: {
+                        presentedSheet = .newTask
+                    },
+                    onSearch: {
+                        presentedSheet = .search
                     }
                 )
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360)
@@ -309,11 +368,18 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                     actionController: actionController,
                     showsLaneTabs: true,
                     showsInspectButton: true,
+                    showsToolbarActions: true,
                     onSelectTask: { key in
                         selectTask(key)
                     },
                     onShowHosts: {
                         presentedSheet = .hosts
+                    },
+                    onNewTask: {
+                        presentedSheet = .newTask
+                    },
+                    onSearch: {
+                        presentedSheet = .search
                     }
                 )
                 .navigationDestination(item: Binding(
@@ -333,17 +399,22 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                     showsLaneTabs: true,
                     allowsHorizontalLaneSwipe: false,
                     showsSidebarFallbackChrome: true,
+                    showsToolbarActions: isCompactWidth,
+                    usesCompactListRows: !isCompactWidth,
                     onSelectTask: { key in
                         selectTask(key)
                     },
                     onShowHosts: {
                         presentedSheet = .hosts
+                    },
+                    onNewTask: {
+                        presentedSheet = .newTask
+                    },
+                    onSearch: {
+                        presentedSheet = .search
                     }
                 )
                 .navigationSplitViewColumnWidth(min: 280, ideal: 325)
-                #if os(iOS)
-                .toolbar(removing: .sidebarToggle)
-                #endif
             } detail: {
                 NavigationStack {
                     detailColumnContent(presentation: .full)
@@ -372,11 +443,18 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                         showsLaneTabs: true,
                         showsInspectButton: false,
                         showsDetailInlineHint: false,
+                        showsToolbarActions: false,
                         onSelectTask: { key in
                             selectTask(key)
                         },
                         onShowHosts: {
                             presentedSheet = .hosts
+                        },
+                        onNewTask: {
+                            presentedSheet = .newTask
+                        },
+                        onSearch: {
+                            presentedSheet = .search
                         }
                     )
                 }
@@ -527,6 +605,11 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
             .background(RelayColors.canvas.ignoresSafeArea())
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("pronto.detail.emptyState")
+            .toolbar {
+                if !isCompactWidth {
+                    appPrimaryToolbarItems
+                }
+            }
         }
     }
 
@@ -557,6 +640,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
             feedGeneratedAt: resolvedItem?.feedGeneratedAt,
             pendingPermission: resolvedItem?.pendingPermission,
             presentation: presentation,
+            appToolbarActions: isCompactWidth ? nil : appToolbarActions,
             onSelectTask: { nextKey in
                 selectTask(nextKey)
             },

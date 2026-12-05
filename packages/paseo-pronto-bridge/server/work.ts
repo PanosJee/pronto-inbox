@@ -1,5 +1,7 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 
+import type { TimelineImage } from './media.js';
+
 type Agent = ReturnType<PluginHandlerContext["paseo"]["agents"]["ref"]>;
 export type Entry = Awaited<ReturnType<Agent["timeline"]["refetch"]>>["entries"][number];
 type Item = Entry["item"];
@@ -23,6 +25,7 @@ export type TimelineEntry = {
   text?: string;
   diff?: string;
   status?: string;
+  images?: TimelineImage[];
 };
 
 function kindOf(item: Item): TimelineEntry["kind"] | undefined {
@@ -38,7 +41,7 @@ function kindOf(item: Item): TimelineEntry["kind"] | undefined {
 
 // A projected Paseo page already merges tool lifecycles. Canonical pages can
 // still contain updates: retain the original position and latest tool state.
-function visibleEntries(entries: readonly Entry[]): Entry[] {
+export function visibleEntries(entries: readonly Entry[]): Entry[] {
   const visible: Entry[] = [];
   const toolIndices = new Map<string, number>();
   for (const entry of entries) {

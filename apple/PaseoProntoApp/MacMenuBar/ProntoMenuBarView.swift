@@ -71,6 +71,7 @@ struct ProntoMenuBarView: View {
                         Task { await services.refreshFleet() }
                     }
                     .labelStyle(.iconOnly)
+                    .buttonBorderShape(.circle)
                     .symbolEffect(.rotate, isActive: services.isRefreshing)
                     .disabled(services.isRefreshing)
                     .help("Refresh hosts")
@@ -151,18 +152,22 @@ struct ProntoMenuBarView: View {
                     if case .binaryQuestion(_, let positive, let negative) = request.binaryMode {
                         Button(positive) { Task { await triage.respondBinaryFromMenu(request.id, approve: true) } }
                             .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
                             .tint(RelayColors.primaryButtonFill)
                         Button(negative, role: .destructive) { Task { await triage.respondBinaryFromMenu(request.id, approve: false) } }
                             .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
                             .tint(RelayColors.danger)
                     } else {
                         if request.kind != .question {
                             Button("Allow") { Task { await triage.respondFromMenu(request.id, behavior: .allow) } }
                                 .buttonStyle(.borderedProminent)
+                                .buttonBorderShape(.capsule)
                                 .tint(RelayColors.primaryButtonFill)
                         }
                         Button("Deny", role: .destructive) { Task { await triage.respondFromMenu(request.id, behavior: .deny) } }
                             .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
                             .tint(RelayColors.danger)
                     }
                 }
@@ -212,12 +217,14 @@ struct ProntoMenuBarView: View {
                 Button("Enable Alerts", systemImage: "bell") {
                     Task { await notifications.requestAuthorization() }
                 }
+                .buttonBorderShape(.capsule)
                 .help("Enable local notifications for permission requests")
             } else if notifications.permission == .denied {
                 Text("Alerts disabled in System Settings").font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             Button("Open Window", systemImage: "macwindow") { showWindow() }
+                .buttonBorderShape(.capsule)
         }
     }
 

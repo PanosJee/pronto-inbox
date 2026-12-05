@@ -57,6 +57,11 @@ public final class ProntoAppServices {
     private var reachabilityObserverTask: Task<Void, Never>?
     private var platformServicesTask: Task<Void, Never>?
     private let logger = Logger(subsystem: "app.pronto.client", category: "app-services")
+    @ObservationIgnored private let mediaCache: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>()
+        cache.totalCostLimit = 40 * 1024 * 1024
+        return cache
+    }()
 
     private struct HostStreamTask {
         let baseURL: URL
@@ -230,6 +235,29 @@ public final class ProntoAppServices {
             throw ProntoServicesError.storeUnavailable(storeInitializationError ?? "Offline store unavailable.")
         }
         return try await fleetSync.taskDetail(host: host, taskId: taskId)
+    }
+
+    public func cachedTaskImageData(hostId: String, taskId: String, mediaId: String) -> Data? {
+        let cacheKey = "\(hostId)/\(taskId)/\(mediaId)" as NSString
+        return mediaCache.object(forKey: cacheKey) as Data?
+    }
+
+    /// Fetches authenticated task screenshot/image bytes over the bridge with a bounded 40 MiB memory cache.
+    public func fetchTaskImageData(hostId: String, taskId: String, mediaId: String) async throws -> Data {
+        let cacheKey = "\(hostId)/\(taskId)/\(mediaId)" as NSString
+        if let cached = mediaCache.object(forKey: cacheKey) {
+            return cached as Data
+        }
+        if let status = reachabilityByHost[hostId]?.status, status == .offline || status == .tailscaleOff {
+            throw ProntoClientError.hostUnreachable(hostId: hostId, underlying: URLError(.notConnectedToInternet))
+        }
+        guard let host = hosts.first(where: { $0.hostId == hostId }) else {
+            throw ProntoClientError.hostUnreachable(hostId: hostId, underlying: URLError(.cannotFindHost))
+        }
+        let data = try await ProntoClient(baseURL: host.baseUrl, hostId: host.hostId)
+            .taskMedia(taskId: taskId, mediaId: mediaId)
+        mediaCache.setObject(data as NSData, forKey: cacheKey, cost: data.count)
+        return data
     }
 
     /// Submits a permission allow/deny response through the verified `IntentExecutor`.

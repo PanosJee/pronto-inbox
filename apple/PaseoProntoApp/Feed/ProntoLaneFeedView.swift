@@ -16,23 +16,35 @@ public struct ProntoLaneFeedView: View {
     private let showsLaneTabs: Bool
     private let allowsHorizontalLaneSwipe: Bool
     private let showsSidebarFallbackChrome: Bool
+    private let showsToolbarActions: Bool
+    private let usesCompactListRows: Bool
     private let onSelectTask: (ProntoTaskKey) -> Void
     private let onShowHosts: () -> Void
+    private let onNewTask: () -> Void
+    private let onSearch: () -> Void
 
     public init(
         actionController: ProntoTaskActionController,
         showsLaneTabs: Bool,
         allowsHorizontalLaneSwipe: Bool,
         showsSidebarFallbackChrome: Bool,
+        showsToolbarActions: Bool = true,
+        usesCompactListRows: Bool = false,
         onSelectTask: @escaping (ProntoTaskKey) -> Void,
-        onShowHosts: @escaping () -> Void
+        onShowHosts: @escaping () -> Void,
+        onNewTask: @escaping () -> Void = {},
+        onSearch: @escaping () -> Void = {}
     ) {
         self.actionController = actionController
         self.showsLaneTabs = showsLaneTabs
         self.allowsHorizontalLaneSwipe = allowsHorizontalLaneSwipe
         self.showsSidebarFallbackChrome = showsSidebarFallbackChrome
+        self.showsToolbarActions = showsToolbarActions
+        self.usesCompactListRows = usesCompactListRows
         self.onSelectTask = onSelectTask
         self.onShowHosts = onShowHosts
+        self.onNewTask = onNewTask
+        self.onSearch = onSearch
     }
 
     private var laneCounts: LaneCounts {
@@ -81,10 +93,10 @@ public struct ProntoLaneFeedView: View {
         .navigationTitle(navigationTitleText)
         .navigationSubtitle(Text("^[\(activeLaneCount) task](inflect: true)"))
         #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(showsLaneTabs ? .large : .inline)
         #endif
         .toolbar {
-            if showsSidebarFallbackChrome && services.hosts.count > 1 {
+            if !showsLaneTabs && showsSidebarFallbackChrome && services.hosts.count > 1 {
                 #if os(iOS)
                 ToolbarItem(placement: .topBarLeading) {
                     hostFilterMenu
@@ -96,21 +108,28 @@ public struct ProntoLaneFeedView: View {
                 #endif
             }
 
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    Task { await services.refreshFleet(hostId: services.selectedHostId) }
-                } label: {
-                    Label("Refresh Fleet", systemImage: "arrow.clockwise")
-                        .symbolEffect(.rotate, isActive: services.isRefreshing)
-                }
-                .disabled(services.isRefreshing)
-                .accessibilityIdentifier("pronto.feed.refreshButton")
+            if showsToolbarActions {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("New Task", systemImage: "plus", action: onNewTask)
+                        .keyboardShortcut("n")
+                        .accessibilityIdentifier("pronto.inbox.newTaskButton")
 
-                ProntoInboxActions(
-                    scopedHostId: services.selectedHostId,
-                    onSelectTask: onSelectTask,
-                    onShowHosts: onShowHosts
-                )
+                    Button {
+                        Task { await services.refreshFleet(hostId: services.selectedHostId) }
+                    } label: {
+                        Label("Refresh Fleet", systemImage: "arrow.clockwise")
+                            .symbolEffect(.rotate, isActive: services.isRefreshing)
+                    }
+                    .disabled(services.isRefreshing)
+                    .accessibilityIdentifier("pronto.feed.refreshButton")
+
+                    ProntoInboxActions(
+                        scopedHostId: services.selectedHostId,
+                        onNewTask: onNewTask,
+                        onSearch: onSearch,
+                        onShowHosts: onShowHosts
+                    )
+                }
             }
         }
     }
@@ -118,6 +137,9 @@ public struct ProntoLaneFeedView: View {
     @ViewBuilder
     private var laneTabsBar: some View {
         let strip = HStack(spacing: 6) {
+            if showsSidebarFallbackChrome && services.hosts.count > 1 {
+                hostFilterMenu
+            }
             ForEach(ProntoFeedLane.triageLanes, id: \.self) { lane in
                 laneTabButton(for: lane)
             }
@@ -183,6 +205,10 @@ public struct ProntoLaneFeedView: View {
                 } else {
                     Capsule()
                         .fill(RelayColors.surfaceSunken.opacity(0.75))
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(RelayColors.hairline, lineWidth: 1)
+                        }
                 }
             }
             .contentShape(Capsule())
@@ -228,7 +254,11 @@ public struct ProntoLaneFeedView: View {
                             .tag(item.key)
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
+                            .listRowInsets(
+                                usesCompactListRows
+                                    ? EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)
+                                    : EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14)
+                            )
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -250,14 +280,24 @@ public struct ProntoLaneFeedView: View {
         let canMutate = actionController.canMutate(item.task)
         let isSelected = services.selectedTaskKey == item.key
 
-        ProntoTaskCardView(
-            item: item,
-            actionController: actionController,
-            showsHostName: showsHostNamesOnRows,
-            isSelected: isSelected,
-            onSelectTask: onSelectTask
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        Group {
+            if usesCompactListRows {
+                ProntoSplitTaskRow(
+                    item: item,
+                    showsHostName: showsHostNamesOnRows,
+                    isSelected: isSelected
+                )
+            } else {
+                ProntoTaskCardView(
+                    item: item,
+                    actionController: actionController,
+                    showsHostName: showsHostNamesOnRows,
+                    isSelected: isSelected,
+                    onSelectTask: onSelectTask
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
         .onTapGesture {
             onSelectTask(item.key)
         }
@@ -575,13 +615,34 @@ public struct ProntoLaneFeedView: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Image(systemName: "desktopcomputer")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
                 Text(selectedHostName ?? "All Hosts")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkPrimary)
                     .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(RelayColors.inkSecondary)
             }
-            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                Capsule()
+                    .fill(RelayColors.surface)
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(
+                                selectedHostName == nil ? RelayColors.hairline : Color.accentColor.opacity(0.45),
+                                lineWidth: 1
+                            )
+                    }
+            }
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Filter by host")
         .accessibilityValue(selectedHostName ?? "All Hosts")
         .accessibilityIdentifier("pronto.feed.hostFilterMenu")

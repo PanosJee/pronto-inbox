@@ -14,6 +14,24 @@ public enum ProntoTaskDetailPresentation: Equatable, Sendable {
     case foldedSecondary
 }
 
+/// App-level actions surfaced in the primary detail toolbar on wide/unfolded layouts.
+@MainActor
+public struct ProntoAppToolbarActions {
+    public let onNewTask: @MainActor () -> Void
+    public let onSearch: @MainActor () -> Void
+    public let onShowHosts: @MainActor () -> Void
+
+    public init(
+        onNewTask: @escaping @MainActor () -> Void,
+        onSearch: @escaping @MainActor () -> Void,
+        onShowHosts: @escaping @MainActor () -> Void
+    ) {
+        self.onNewTask = onNewTask
+        self.onSearch = onSearch
+        self.onShowHosts = onShowHosts
+    }
+}
+
 /// Typed context handed from T9 `ProntoAdaptiveShell` into the T10 selected-task detail seam.
 @MainActor
 public struct ProntoTaskSelectionContext {
@@ -24,6 +42,7 @@ public struct ProntoTaskSelectionContext {
     public let feedGeneratedAt: Date?
     public let pendingPermission: PendingPermission?
     public let presentation: ProntoTaskDetailPresentation
+    public let appToolbarActions: ProntoAppToolbarActions?
     public let onSelectTask: @MainActor (ProntoTaskKey) -> Void
     public let onClearSelection: @MainActor () -> Void
     public let onInspectHost: @MainActor (String) -> Void
@@ -45,6 +64,7 @@ public struct ProntoTaskSelectionContext {
         feedGeneratedAt: Date?,
         pendingPermission: PendingPermission?,
         presentation: ProntoTaskDetailPresentation,
+        appToolbarActions: ProntoAppToolbarActions? = nil,
         onSelectTask: @escaping @MainActor (ProntoTaskKey) -> Void,
         onClearSelection: @escaping @MainActor () -> Void,
         onInspectHost: @escaping @MainActor (String) -> Void
@@ -56,6 +76,7 @@ public struct ProntoTaskSelectionContext {
         self.feedGeneratedAt = feedGeneratedAt
         self.pendingPermission = pendingPermission
         self.presentation = presentation
+        self.appToolbarActions = appToolbarActions
         self.onSelectTask = onSelectTask
         self.onClearSelection = onClearSelection
         self.onInspectHost = onInspectHost

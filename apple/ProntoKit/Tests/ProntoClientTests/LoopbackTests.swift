@@ -201,6 +201,24 @@ func taskCreationMapsOnlyCanonicalSetupAndOfflineCodes(code: String) async throw
     }
 }
 
+@Test func taskMediaFetchesRawImageBytes() async throws {
+    let (listener, baseURL) = try await loopbackListener()
+    defer { listener.listener.cancel() }
+    let client = testClient(baseURL)
+    let pngHeader = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01])
+    let operation = Task { try await client.taskMedia(taskId: "task-1", mediaId: "img-abc") }
+    defer { operation.cancel() }
+    let connection = try await listener.accept()
+    defer { connection.cancel() }
+    let request = try await receiveHeaders(connection)
+    #expect(request.hasPrefix("GET /v1/tasks/task-1/media/img-abc HTTP/1.1\r\n"))
+    var response = Data("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: \(pngHeader.count)\r\nConnection: close\r\n\r\n".utf8)
+    response.append(pngHeader)
+    try await send(response, to: connection)
+    let received = try await operation.value
+    #expect(received == pngHeader)
+}
+
 private func sendJSON(_ status: String, body: Data, to connection: NWConnection) async throws {
     var response = Data("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
     response.append(body)

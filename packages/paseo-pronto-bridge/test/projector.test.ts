@@ -164,3 +164,18 @@ it('uses real SDK question response shape and does not send responses for alread
   expect(respondToPermission).toHaveBeenCalledWith({ requestId: 'q1', response: { behavior: 'allow',
     updatedInput: { ...form.input, answers: { 'provider label': 'One, Two' } } } });
 });
+
+it('projects workspace diffStat line counts onto TaskSummary', () => {
+  const ws = { id: 'ws-1', name: 'feat/checkout', projectId: 'proj-1', projectDisplayName: 'Storefront',
+    diffStat: { additions: 248, deletions: 61 } } as never;
+  const { feed } = projectFeed({
+    hostId: 'host',
+    entries: [{ agent: agent('task-diffstat', { workspaceId: 'ws-1' }), project }],
+    workspaces: new Map([['ws-1', ws]]),
+    projects: new Map(),
+    turns: new Map(),
+    permissionTimes: new Map(),
+    now,
+  });
+  expect(feed.lanes.done[0]).toMatchObject({ id: 'task-diffstat', linesAdded: 248, linesRemoved: 61 });
+});

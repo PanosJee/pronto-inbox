@@ -37,14 +37,6 @@ public struct ProntoTaskCardView: View {
     private var canMutate: Bool { actionController.canMutate(task) }
 
     public var body: some View {
-        let accentTint: Color? = if item.isFailed {
-            RelayColors.danger
-        } else if item.pendingPermission != nil {
-            RelayColors.waiting
-        } else {
-            nil
-        }
-
         VStack(alignment: .leading, spacing: 8) {
             if showsStatusHeader {
                 statusHeaderRow
@@ -75,16 +67,6 @@ public struct ProntoTaskCardView: View {
                     .animation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion), value: pendingAction)
             } else if let parentId = nonblank(task.parentId) {
                 readOnlyParentButton(parentId: parentId)
-            }
-        }
-        .padding(.leading, accentTint != nil ? 8 : 0)
-        .overlay(alignment: .leading) {
-            if let accentTint {
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(accentTint)
-                    .frame(width: 3)
-                    .padding(.vertical, 2)
-                    .allowsHitTesting(false)
             }
         }
         .relayCardSurface(cornerRadius: 14, padding: 14)
