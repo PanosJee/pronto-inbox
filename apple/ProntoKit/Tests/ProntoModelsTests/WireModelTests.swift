@@ -135,6 +135,33 @@ func healthRejectsNonV1OrUnhealthyBridge(field: String) throws {
     #expect(event.permissionSummary == PushPermissionSummary(id: "permission-1", kind: .diff))
     #expect(event.staleAfterSeconds == 300)
     #expect(event.turnStartedAt == event.sentAt)
+    #expect(event.model == nil)
+    #expect(event.branch == nil)
+    #expect(event.planCompleted == nil)
+    #expect(event.planTotal == nil)
+    #expect(event.planLabel == nil)
+    #expect(event.linesAdded == nil)
+    #expect(event.linesRemoved == nil)
+    #expect(event.activeSubtasks == nil)
+
+    var object = try #require(JSONSerialization.jsonObject(with: fixture("do-host-event.json")) as? [String: Any])
+    object["model"] = "sonnet-4.5"
+    object["branch"] = "release/beta"
+    object["planCompleted"] = 2
+    object["planTotal"] = 3
+    object["planLabel"] = "Confirm upload"
+    object["linesAdded"] = 248
+    object["linesRemoved"] = 61
+    object["activeSubtasks"] = 2
+    let enriched = try ProntoJSON.decoder().decode(PushHostEvent.self, from: JSONSerialization.data(withJSONObject: object))
+    #expect(enriched.model == "sonnet-4.5")
+    #expect(enriched.branch == "release/beta")
+    #expect(enriched.planCompleted == 2)
+    #expect(enriched.planTotal == 3)
+    #expect(enriched.planLabel == "Confirm upload")
+    #expect(enriched.linesAdded == 248)
+    #expect(enriched.linesRemoved == 61)
+    #expect(enriched.activeSubtasks == 2)
 }
 
 @Test func activityFixtureDecodesWithDefaultFoundationSettings() throws {

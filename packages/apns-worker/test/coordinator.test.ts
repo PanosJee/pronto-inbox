@@ -74,6 +74,12 @@ it("rejects private and unknown fields including nested extras, invalid heartbea
     [events, { ...valid, lastReply: "private" }],
     [events, { ...valid, permissionSummary: { ...permission.permissionSummary, command: "private" } }],
     [events, { ...heartbeat(Date.now()), taskId }],
+    [events, { ...heartbeat(Date.now()), model: "sonnet-4.5" }],
+    [events, { ...valid, planTotal: 0 }],
+    [events, { ...valid, linesAdded: -1 }],
+    [events, { ...valid, activeSubtasks: -1 }],
+    [events, { ...valid, model: "m".repeat(81) }],
+    [events, { ...valid, branch: "b".repeat(121) }],
     [events, { ...valid, sentAt: "2026-02-31T10:00:00Z" }],
   ] as const) {
     const response = await post(path, value, secret);
@@ -273,4 +279,126 @@ it("fires a real SQLite-backed alarm without a host event, sends offline once, a
   expect(apns).toHaveBeenCalledTimes(3);
   await stub.ingestHostEvent(event("task_closed", now + 2_000, { taskId: "other-task" }));
   expect(await runInDurableObject(stub, (_instance, ctx) => ctx.storage.getAlarm())).toBeGreaterThan(now + 120_000);
+});
+
+it("carries optional telemetry across start, update, heartbeat refresh, DO alarm offline, end, and resets on a new turn", async () => {
+  const apns = mockApns();
+  const { stub } = await user();
+  const now = Date.now() - 29_000;
+  const { activityTokens, ...initial } = registered;
+  await stub.registerDevice(initial);
+  await stub.ingestHostEvent(event("turn_started", now, {
+    staleAfterSeconds: 30,
+    turnStartedAt: iso(now),
+    model: "sonnet-4.5",
+    branch: "feat/live-activity",
+    planCompleted: 1,
+    planTotal: 4,
+    planLabel: "Inspect schema",
+    linesAdded: 42,
+    linesRemoved: 7,
+    activeSubtasks: 2,
+  }));
+  const startPush = await formatted(apns.mock.calls[0]);
+  expect(startPush.body).toMatchObject({
+    aps: {
+      event: "start",
+      "content-state": {
+        phase: "running",
+        model: "sonnet-4.5",
+        branch: "feat/live-activity",
+        planCompleted: 1,
+        planTotal: 4,
+        planLabel: "Inspect schema",
+        linesAdded: 42,
+        linesRemoved: 7,
+        activeSubtasks: 2,
+      },
+    },
+  });
+
+  await stub.registerDevice({ deviceId: initial.deviceId, bundleId: initial.bundleId, environment: initial.environment, activityTokens });
+  await stub.ingestHostEvent(event("permission_requested", now + 500, {
+    staleAfterSeconds: 30,
+    permissionSummary: { id: "perm-1", kind: "diff" },
+    planCompleted: 2,
+    planLabel: "Approve diff",
+    linesAdded: 90,
+  }));
+  expect((await formatted(apns.mock.calls[1])).body).toMatchObject({
+    aps: {
+      event: "update",
+      "content-state": {
+        phase: "waitingPermission",
+        model: "sonnet-4.5",
+        branch: "feat/live-activity",
+        planCompleted: 2,
+        planTotal: 4,
+        planLabel: "Approve diff",
+        linesAdded: 90,
+        linesRemoved: 7,
+        activeSubtasks: 2,
+      },
+    },
+  });
+
+  await stub.ingestHostEvent(heartbeat(now + 800));
+  expect((await formatted(apns.mock.calls[2])).body).toMatchObject({
+    aps: {
+      event: "update",
+      "content-state": {
+        phase: "waitingPermission",
+        model: "sonnet-4.5",
+        planCompleted: 2,
+        planTotal: 4,
+        linesAdded: 90,
+        activeSubtasks: 2,
+      },
+    },
+  });
+
+  await expect.poll(async () => (await stub.getStatus()).offline, { timeout: 4_000 }).toBe(1);
+  await expect.poll(() => apns.mock.calls.length, { timeout: 2_000 }).toBe(4);
+  expect((await formatted(apns.mock.calls[3])).body).toMatchObject({
+    aps: {
+      event: "update",
+      "content-state": {
+        phase: "offline",
+        model: "sonnet-4.5",
+        branch: "feat/live-activity",
+        planCompleted: 2,
+        planTotal: 4,
+        linesAdded: 90,
+        activeSubtasks: 2,
+      },
+    },
+  });
+
+  await stub.ingestHostEvent(event("turn_finished", now + 1_500, { outcome: "completed" }));
+  expect((await formatted(apns.mock.calls[4])).body).toMatchObject({
+    aps: {
+      event: "end",
+      "content-state": {
+        phase: "completed",
+        model: "sonnet-4.5",
+        branch: "feat/live-activity",
+        planCompleted: 2,
+        planTotal: 4,
+        linesAdded: 90,
+        linesRemoved: 7,
+        activeSubtasks: 2,
+      },
+    },
+  });
+
+  await stub.registerDevice(initial);
+  await stub.ingestHostEvent(event("turn_started", now + 2_000, { turnStartedAt: iso(now + 2_000), model: "gpt-5.4" }));
+  const nextTurnState = (await formatted(apns.mock.calls[5])).body as { aps: { "content-state": Record<string, unknown> } };
+  expect(nextTurnState.aps["content-state"]).toEqual({
+    hostName,
+    lastSeenAt: iso(now + 2_000),
+    turnStartedAt: iso(now + 2_000),
+    phase: "running",
+    model: "gpt-5.4",
+  });
 });

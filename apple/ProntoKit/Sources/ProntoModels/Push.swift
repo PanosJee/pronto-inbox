@@ -41,6 +41,14 @@ public struct PushHostEvent: Codable, Equatable, Sendable {
     public let contextUsageRatio: Double?
     public let permissionSummary: PushPermissionSummary?
     public let outcome: TurnOutcome?
+    public let model: String?
+    public let branch: String?
+    public let planCompleted: Int?
+    public let planTotal: Int?
+    public let planLabel: String?
+    public let linesAdded: Int?
+    public let linesRemoved: Int?
+    public let activeSubtasks: Int?
     public let staleAfterSeconds: Int
     public let sentAt: Date
 }

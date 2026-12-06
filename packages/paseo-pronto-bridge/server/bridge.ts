@@ -12,20 +12,43 @@ import { createGitStatus } from './git.js';
 import { createBridgeHttp, HttpError } from './http.js';
 import { createMediaRegistry } from './media.js';
 import { createProjector, parentKey, projectDetail, projectPermission, type Paseo } from './projector.js';
-import type { PushDispatcher } from './push-dispatcher.js';
+import type { PushDispatcher, PushTelemetry } from './push-dispatcher.js';
 import { createTaskCreation } from './task-creation.js';
 
 type Settings = z.output<typeof bridgeSettings.schema>;
 type Composition = {
   forwardDeviceRegistration?(config: Settings, device: DeviceRegistration): Promise<void>;
-  createPushDispatcher?(hostId: string): PushDispatcher;
+  createPushDispatcher?(hostId: string, options?: { telemetry?: (taskId: string) => PushTelemetry | undefined }): PushDispatcher;
 };
 
 export function contribute(server: PluginServerContext, composition: Composition = {}) {
   const settings = server.registerSettings(bridgeSettings);
   const home = resolve(process.env.PASEO_HOME || join(homedir(), '.paseo'));
   const hostId = `pronto-${createHash('sha256').update(hostname()).update('\0').update(home).digest('hex')}`;
-  const push = composition.createPushDispatcher?.(hostId);
+  const latestPlans = new Map<string, { completed: number; total: number; label?: string }>();
+  const projector = createProjector({ hostId, changed: (feed) => http?.publish('feed_patch', feed),
+    failed: () => console.error('Pronto: a Paseo directory observation failed.') });
+  const push = composition.createPushDispatcher?.(hostId, {
+    telemetry(taskId) {
+      if (!projector.hasFeed()) return undefined;
+      const summary = projector.current().nodes.get(taskId)?.summary;
+      if (!summary) return undefined;
+      const activeSubtasks = summary.subtaskCounts.running + summary.subtaskCounts.waiting;
+      const plan = latestPlans.get(taskId);
+      return {
+        isSubagentReadOnly: summary.isSubagentReadOnly,
+        contextUsageRatio: summary.contextUsageRatio,
+        model: summary.model,
+        branch: summary.workspaceName,
+        linesAdded: summary.linesAdded,
+        linesRemoved: summary.linesRemoved,
+        activeSubtasks: activeSubtasks > 0 ? activeSubtasks : undefined,
+        planCompleted: plan?.completed,
+        planTotal: plan?.total,
+        planLabel: plan?.label,
+      };
+    },
+  });
   const forwardDeviceRegistration = composition.forwardDeviceRegistration ?? push?.forwardDeviceRegistration;
   const store = createDeviceStore(join(home, 'pronto-bridge', 'devices.json'));
   const git = createGitStatus();
@@ -41,8 +64,6 @@ export function contribute(server: PluginServerContext, composition: Composition
   let discovery: ReturnType<typeof createDiscovery> | undefined;
   let eventId = 0;
   let pushSeeded = false;
-  const projector = createProjector({ hostId, changed: (feed) => http?.publish('feed_patch', feed),
-    failed: () => console.error('Pronto: a Paseo directory observation failed.') });
   const unavailable = () => new HttpError(503, 'paseo_unavailable', 'Pronto has not attached to the local Paseo SDK yet.');
   const taskCreation = createTaskCreation(() => {
     const paseo = projector.sdk();
@@ -86,10 +107,12 @@ export function contribute(server: PluginServerContext, composition: Composition
     server.addHook('agent.close.after', async (event, { paseo }) => {
       attachFromHook(paseo);
       push?.close(event);
+      latestPlans.delete(event.agent.id);
     }),
     server.addHook('agent.archive.after', async (event, { paseo }) => {
       attachFromHook(paseo);
       push?.close(event);
+      latestPlans.delete(event.agent.id);
     }),
     server.addHook('agent.turn.before', async (event, { paseo }) => {
       const { agent } = event;
@@ -169,7 +192,10 @@ export function contribute(server: PluginServerContext, composition: Composition
         async detail(id) {
           const { state, agent } = localAgent(id);
           const snapshot = state.entries.get(id)?.agent;
-          return projectDetail(agent, state, projector.workspace(snapshot?.workspaceId), git, media);
+          const result = await projectDetail(agent, state, projector.workspace(snapshot?.workspaceId), git, media);
+          if (result?.planSummary) latestPlans.set(id, result.planSummary);
+          else latestPlans.delete(id);
+          return result;
         },
         async media(taskId, mediaId) {
           if (!media.hasTask(taskId)) {

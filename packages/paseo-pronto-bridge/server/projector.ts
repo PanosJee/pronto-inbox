@@ -17,6 +17,16 @@ type Lane = 'waiting' | 'running' | 'review' | 'done' | 'archived';
 export const archiveKey = 'pronto.archived';
 export const readKey = 'pronto.readTurn';
 export const parentKey = 'pronto.parentAgentId';
+export const readOnlyKey = 'pronto.readOnly';
+export function isReadOnlySubagent(
+  agent: { metadata?: Record<string, unknown>; currentModeId?: string | null },
+  resolvedParentId?: string | null,
+): boolean {
+  if (!resolvedParentId) return false;
+  if (agent.metadata?.[readOnlyKey] === true) return true;
+  const mode = agent.currentModeId?.trim().toLowerCase();
+  return mode === 'read-only' || mode === 'plan';
+}
 export type Outcome = 'completed' | 'failed' | 'canceled';
 type Turn = { startedAt?: string; endedAt?: string; outcome?: Outcome };
 const timestamp = (value: string | null | undefined) => {
@@ -140,7 +150,7 @@ export function projectFeed(input: {
         turnStartedAt: lane === 'running' ? runningSince : ownStartedAt,
         turnEndedAt: !runningSince ? turn?.endedAt ?? timestamp(agent.attentionReason === 'finished' || failed ? agent.attentionTimestamp : undefined) : undefined,
         waitingSince: topPermission?.requestedAt, contextUsageRatio: contextRatio(agent), subtaskCounts,
-        parentId: parents.get(agent.id), isSubagentReadOnly: false, unread, topPermission,
+        parentId: parents.get(agent.id), isSubagentReadOnly: isReadOnlySubagent(agent, parents.get(agent.id)), unread, topPermission,
         lastError: agent.lastError,
         linesAdded: count(workspace?.diffStat?.additions),
         linesRemoved: count(workspace?.diffStat?.deletions),

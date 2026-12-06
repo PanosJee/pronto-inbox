@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { isHostEvent, isRegistration } from '../../apns-worker/src/contracts.js';
 import activate from '../index.server.js';
 import { createPushDispatcher } from '../server/push-dispatcher.js';
-import type { Agent } from '../server/projector.js';
+import { parentKey, readOnlyKey, type Agent } from '../server/projector.js';
 import { bridgeSettings } from '../shared/settings.js';
 
 vi.mock('@getpaseo/plugin/server', async (importOriginal) => ({
@@ -75,7 +75,7 @@ function snapshot(id: string, turnId: string, patch: Partial<Agent> = {}): Agent
       supportsMcpServers: false, supportsReasoningStream: false, supportsToolInvocations: false },
     availableModes: [], persistence: null, title: agent.title, labels: {}, ...patch };
 }
-async function activateBridge(directory: Promise<Agent[]> = Promise.resolve([])) {
+async function activateBridge(directory: Promise<Agent[]> = Promise.resolve([]), workspaceEntries: object[] = []) {
   const bindPort = await freePort();
   const settings = { ...config, bindPort };
   type Attach = (input: Record<string, never>, context: PluginHandlerContext) => Promise<{ ok: true }>;
@@ -103,7 +103,7 @@ async function activateBridge(directory: Promise<Agent[]> = Promise.resolve([]))
   }
   const sdk = {
     agents: { list: async () => list((await directory).map((agent) => ({ agent, project: { projectName: 'Private project' } }))) },
-    workspaces: { list: async () => list([]) },
+    workspaces: { list: async () => list(workspaceEntries) },
     projects: { list: async () => ({ projects: [] }), subscribe: () => unsubscribe },
   };
   // The fake covers the registration surface used by the entry; use the SDK's raw callback payload, not a wire envelope.
@@ -348,4 +348,62 @@ it('forwards merged device tokens only after the actual loopback route commits t
   expect(failed.status).toBe(502);
   expect(await failed.json()).toMatchObject({ error: 'device_forward_failed' });
   expect(sent).toEqual([[device], [{ ...device, ...update }]]);
+});
+
+it('attaches zero-PII master telemetry to cloud push events and suppresses read-only subagent pushes', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(epoch));
+  const fetcher = stubWorker();
+  const ws = { id: 'workspace', name: 'feat/ambient', projectId: 'proj-1', diffStat: { additions: 142, deletions: 19 } };
+  const roByMode = snapshot('sub-ro-mode', 'turn-ro-mode', {
+    currentModeId: 'read-only',
+    metadata: { [parentKey]: agent.id, prompt: 'private subagent prompt' },
+  });
+  const master = snapshot(agent.id, 'turn-existing', {
+    model: 'sonnet-4.5',
+    workspaceId: 'workspace',
+    lastUsage: { contextWindowUsedTokens: 42_000, contextWindowMaxTokens: 100_000 },
+  });
+  const bridge = await activateBridge(Promise.resolve([master, roByMode]), [ws]);
+  await bridge.attach();
+
+  await bridge.fire('agent.turn.before', { agent, turnId: 'turn-live' });
+  await bridge.fire('agent.permission.before', { agent, request });
+  await bridge.fire('agent.permission.after', { agent, requestId: request.id, resolution: { behavior: 'allow' } });
+  await bridge.fire('agent.turn.after', { agent, turnId: 'turn-live', outcome: completed });
+
+  const roHookAgent = { ...agent, id: 'sub-ro-mode', parentAgentId: agent.id, metadata: { [parentKey]: agent.id } };
+  const roMetaHookAgent = { ...agent, id: 'sub-ro-meta', parentAgentId: agent.id, metadata: { [parentKey]: agent.id, [readOnlyKey]: true } };
+  for (const sub of [roHookAgent, roMetaHookAgent]) {
+    await bridge.fire('agent.turn.before', { agent: sub, turnId: 'sub-turn' });
+    await bridge.fire('agent.permission.before', { agent: sub, request });
+    await bridge.fire('agent.permission.after', { agent: sub, requestId: request.id, resolution: { behavior: 'allow' } });
+    await bridge.fire('agent.turn.after', { agent: sub, turnId: 'sub-turn', outcome: completed });
+    await bridge.fire('agent.close.after', { agent: sub });
+  }
+  await vi.advanceTimersByTimeAsync(120_000);
+
+  const events = taskEvents(fetcher);
+  const taskOnly = events.filter((event) => event.eventType !== 'host_heartbeat');
+  expect(taskOnly.every((event) => 'taskId' in event && event.taskId === agent.id)).toBe(true);
+  expect(taskOnly.map((event) => event.eventType)).toEqual([
+    'turn_started', 'permission_requested', 'permission_resolved', 'turn_finished',
+  ]);
+  for (const event of taskOnly) {
+    expect(event).toMatchObject({
+      hostName: 'Paseo host',
+      model: 'sonnet-4.5',
+      branch: 'feat/ambient',
+      contextUsageRatio: 0.42,
+      linesAdded: 142,
+      linesRemoved: 19,
+      activeSubtasks: 1,
+    });
+    const raw = JSON.stringify(event);
+    expect(raw).not.toContain('Secret prompt');
+    expect(raw).not.toContain('/private/project');
+    expect(raw).not.toContain('secret command');
+    expect(raw).not.toContain('Private project');
+  }
+  await bridge.close();
 });

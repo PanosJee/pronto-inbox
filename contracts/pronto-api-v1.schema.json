@@ -1205,6 +1205,38 @@
                 "failed",
                 "canceled"
               ]
+            },
+            "model": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "branch": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "planCompleted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "planTotal": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "planLabel": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "linesAdded": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "linesRemoved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "activeSubtasks": {
+              "type": "integer",
+              "minimum": 0
             }
           },
           "required": [

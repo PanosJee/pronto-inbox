@@ -211,3 +211,32 @@ test('activity states accept optional telemetry and reject out-of-range plan/dif
   assert.match(validationError(defs.ActivityContentState, { ...base, linesAdded: -1 }), /out of range/);
   assert.match(validationError(defs.ActivityContentState, { ...base, activeSubtasks: -1 }), /out of range/);
 });
+
+test('push host task events accept optional telemetry and reject invalid bounds or heartbeat telemetry', () => {
+  const base = json('./fixtures/do-host-event.json');
+  valid('PushHostEvent', {
+    ...base,
+    model: 'sonnet-4.5',
+    branch: 'release/beta',
+    planCompleted: 2,
+    planTotal: 3,
+    planLabel: 'Confirm upload',
+    linesAdded: 248,
+    linesRemoved: 61,
+    activeSubtasks: 2,
+  });
+  assert.match(validationError(defs.PushHostEvent, { ...base, planTotal: 0 }), /out of range/);
+  assert.match(validationError(defs.PushHostEvent, { ...base, linesAdded: -1 }), /out of range/);
+  assert.match(validationError(defs.PushHostEvent, { ...base, activeSubtasks: -1 }), /out of range/);
+  assert.match(validationError(defs.PushHostEvent, { ...base, model: 'm'.repeat(81) }), /invalid length/);
+  assert.match(validationError(defs.PushHostEvent, { ...base, branch: 'b'.repeat(121) }), /invalid length/);
+  const heartbeatError = validationError(defs.PushHostEvent, {
+    hostId: base.hostId,
+    hostName: base.hostName,
+    sentAt: base.sentAt,
+    staleAfterSeconds: base.staleAfterSeconds,
+    eventType: 'host_heartbeat',
+    model: 'sonnet-4.5',
+  });
+  assert.ok(heartbeatError.includes('.model: unexpected field'), heartbeatError);
+});

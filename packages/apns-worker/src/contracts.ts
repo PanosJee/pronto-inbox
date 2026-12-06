@@ -17,6 +17,14 @@ export type ActivityContentState = {
   contextUsageRatio?: number;
   permissionSummary?: PermissionSummary;
   intentFeedback?: string;
+  model?: string;
+  branch?: string;
+  planCompleted?: number;
+  planTotal?: number;
+  planLabel?: string;
+  linesAdded?: number;
+  linesRemoved?: number;
+  activeSubtasks?: number;
 };
 export type DeviceRegistration = {
   deviceId: string;
@@ -36,6 +44,14 @@ export type TaskEvent = HostFields & ActivityAttributes & {
   contextUsageRatio?: number;
   permissionSummary?: PermissionSummary;
   outcome?: Outcome;
+  model?: string;
+  branch?: string;
+  planCompleted?: number;
+  planTotal?: number;
+  planLabel?: string;
+  linesAdded?: number;
+  linesRemoved?: number;
+  activeSubtasks?: number;
 };
 export type PushHostEvent = TaskEvent | (HostFields & { eventType: "host_heartbeat" });
 
@@ -52,6 +68,7 @@ const idPattern = "[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}";
 const id = new RegExp(`^${idPattern}$(?![\\s\\S])`);
 const taskKey = new RegExp(`^${idPattern}/${idPattern}$(?![\\s\\S])`);
 const token = (value: unknown) => matches(value, /^(?:[0-9a-f]{2}){1,512}$(?![\s\S])/i);
+const nonNegInt = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0;
 const oneOf = <T>(value: unknown, values: readonly T[]): value is T => values.some(item => item === value);
 export const isOutcome = (value: unknown): value is Outcome => oneOf(value, outcomes);
 
@@ -111,5 +128,13 @@ export function isHostEvent(value: unknown): value is PushHostEvent {
       kind: value => oneOf(value, kinds),
     }),
     outcome: isOutcome,
+    model: value => text(value, 0, 80),
+    branch: value => text(value, 0, 120),
+    planCompleted: nonNegInt,
+    planTotal: value => typeof value === "number" && Number.isInteger(value) && value >= 1,
+    planLabel: value => text(value, 0, 80),
+    linesAdded: nonNegInt,
+    linesRemoved: nonNegInt,
+    activeSubtasks: nonNegInt,
   });
 }

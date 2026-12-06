@@ -179,3 +179,17 @@ it('projects workspace diffStat line counts onto TaskSummary', () => {
   });
   expect(feed.lanes.done[0]).toMatchObject({ id: 'task-diffstat', linesAdded: 248, linesRemoved: 61 });
 });
+
+it('flags read-only and plan-mode child subagents as isSubagentReadOnly while keeping masters and normal subagents false', () => {
+  const { feed } = projection(
+    agent('master', { status: 'running', currentModeId: 'read-only', activeTurn: { turnId: 't1', startedAt: earlier } }),
+    agent('sub-edit', { status: 'running', currentModeId: 'bypassPermissions', metadata: { [parentKey]: 'master' }, activeTurn: { turnId: 't2', startedAt: earlier } }),
+    agent('sub-ro', { status: 'running', currentModeId: 'read-only', metadata: { [parentKey]: 'master' }, activeTurn: { turnId: 't3', startedAt: earlier } }),
+    agent('sub-plan', { status: 'running', currentModeId: 'Plan', metadata: { [parentKey]: 'master' }, activeTurn: { turnId: 't4', startedAt: earlier } }),
+  );
+  const byId = new Map(feed.lanes.running.map((item) => [item.id, item]));
+  expect(byId.get('master')?.isSubagentReadOnly).toBe(false);
+  expect(byId.get('sub-edit')?.isSubagentReadOnly).toBe(false);
+  expect(byId.get('sub-ro')?.isSubagentReadOnly).toBe(true);
+  expect(byId.get('sub-plan')?.isSubagentReadOnly).toBe(true);
+});

@@ -185,12 +185,32 @@ export class UserPushCoordinator extends DurableObject<Cloudflare.Env> {
     const phase = ending ? event.outcome ?? (isOutcome(event.phase) ? event.phase : "completed") :
       event.eventType === "permission_requested" ? "waitingPermission" : "running";
     const content: ActivityContentState = { hostName: event.hostName, lastSeenAt: lastSeen, phase };
-    const { title = old?.title, projectName = old?.projectName, turnStartedAt = old?.turnStartedAt,
-      contextUsageRatio = old?.contextUsageRatio } = event;
+    const {
+      title = old?.title,
+      projectName = old?.projectName,
+      turnStartedAt = old?.turnStartedAt,
+      contextUsageRatio = old?.contextUsageRatio,
+      model = old?.model,
+      branch = old?.branch,
+      planCompleted = old?.planCompleted,
+      planTotal = old?.planTotal,
+      planLabel = old?.planLabel,
+      linesAdded = old?.linesAdded,
+      linesRemoved = old?.linesRemoved,
+      activeSubtasks = old?.activeSubtasks,
+    } = event;
     if (title !== undefined) content.title = title;
     if (projectName !== undefined) content.projectName = projectName;
     if (turnStartedAt !== undefined) content.turnStartedAt = turnStartedAt;
     if (contextUsageRatio !== undefined) content.contextUsageRatio = contextUsageRatio;
+    if (model !== undefined) content.model = model;
+    if (branch !== undefined) content.branch = branch;
+    if (planCompleted !== undefined) content.planCompleted = planCompleted;
+    if (planTotal !== undefined) content.planTotal = planTotal;
+    if (planLabel !== undefined) content.planLabel = planLabel;
+    if (linesAdded !== undefined) content.linesAdded = linesAdded;
+    if (linesRemoved !== undefined) content.linesRemoved = linesRemoved;
+    if (activeSubtasks !== undefined) content.activeSubtasks = activeSubtasks;
     if (phase === "waitingPermission" && event.permissionSummary !== undefined) content.permissionSummary = event.permissionSummary;
 
     const seenAt = Date.parse(lastSeen);
