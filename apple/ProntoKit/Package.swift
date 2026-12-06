@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "ProntoKit",
-    platforms: [.iOS("27.1"), .macOS("27.1")],
+    platforms: [.iOS("27.0"), .macOS("27.1")],
     products: [
         .library(name: "ProntoModels", targets: ["ProntoModels"]),
         .library(name: "ProntoClient", targets: ["ProntoClient"]),

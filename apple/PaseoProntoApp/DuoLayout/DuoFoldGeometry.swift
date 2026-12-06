@@ -41,6 +41,9 @@ public nonisolated struct DuoFoldGeometry: Equatable, Sendable {
     /// strictly filtering `isActive` before displacing or switching to a folded arrangement.
     /// Preserves `.mirrors` default `layoutDirectionBehavior` for RTL interface alignment.
     public nonisolated static func extract(from proxy: GeometryProxy) -> DuoFoldGeometry {
+        guard #available(iOS 27.1, *) else {
+            return .flat
+        }
         let divisions = proxy.reservedRegions(
             kind: .division,
             options: .includeInactive,

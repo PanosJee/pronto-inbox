@@ -24,6 +24,8 @@
 	<string>Paseo Pronto uses the camera to scan QR codes for pairing a Paseo bridge host.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Paseo Pronto connects to local and Tailscale Paseo bridge hosts on your network.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

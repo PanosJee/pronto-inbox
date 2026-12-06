@@ -331,7 +331,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     @ViewBuilder
     private var shellContainer: some View {
         #if os(iOS)
-        if let activeAxis = foldGeometry.activeDivisionAxis {
+        if #available(iOS 27.1, *), let activeAxis = foldGeometry.activeDivisionAxis {
             foldedArrangementShell(divisionAxis: activeAxis)
         } else {
             standardSplitShell
@@ -458,6 +458,7 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
     #if os(iOS)
     /// Independent top-level `ArrangementView` sibling used exclusively when an active `.division`
     /// fold region is present on iPhone Duo (never nested inside `NavigationSplitView`, `List`, or `ScrollView`).
+    @available(iOS 27.1, *)
     @ViewBuilder
     private func foldedArrangementShell(divisionAxis: DuoDivisionAxis) -> some View {
         let focusedItem = focusedFoldedItem
