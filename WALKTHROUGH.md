@@ -14,6 +14,19 @@ In **Bridge Host, URL, or Service**, enter `http://127.0.0.1:16789` (or open `pr
 
 For your own local macOS Paseo bridge, pair with `http://127.0.0.1:6789` instead. From another device over your tailnet, use your bridge's Tailscale HTTPS address (`https://<host>.<tailnet>.ts.net:6789`) and restrict tailnet access to intended clients; never expose the bridge through Funnel.
 
+### Install on your own iPhone with a Free Apple ID (Personal Team)
+
+You do **not** need a paid Apple Developer Program subscription to run Pronto on your physical iPhone with real Lock Screen Live Activities and one-tap **Approve / Deny**:
+
+1. Create a 2-line gitignored `apple/LocalSigning.xcconfig` using Option A from `apple/Config.xcconfig`:
+   ```xcconfig
+   DEVELOPMENT_TEAM = YOUR_PERSONAL_TEAM_ID
+   PRONTO_BUNDLE_PREFIX = com.yourname.pronto
+   ```
+   Physical iPhone builds (`sdk=iphoneos*`) automatically default to `PaseoPronto.iOS.PersonalTeam.entitlements` and `PaseoProntoWidgets.iOS.PersonalTeam.entitlements` (no App Group or `aps-environment` entitlements), while iOS Simulator builds keep unsigned App Group entitlements for simulator widget testing.
+2. Plug your iPhone into your Mac, choose it in Xcode's run destination bar, and build & run the `PaseoPronto` scheme (trust the developer certificate once under **iOS Settings → General → VPN & Device Management**).
+3. Local SSE Live Activities (`ProntoLocalActivities`) and interactive `LiveActivityIntent` buttons (`Approve`, `Deny`, `Stop`, `Refresh`) run inside the main app process with automatic fallback to the app's local `Application Support` snapshot store—no App Groups or APNs required. *(Personal Team installs expire every 7 days and Home Screen widget App Group sharing + background APNs Push-to-Start require a paid Apple Developer account.)*
+
 ## Relay UX highlights
 
 - **Palette & surfaces:** Warm Creme (`#F7F4EC`) light canvas and Deep Twilight Plum (`#191829`) dark canvas with elevated surface cards, sunken code/prompt wells, hairline borders, and Liquid Glass floating toolbars/capsules (`apple/ProntoBrand/RelayDesignSystem.swift`).
@@ -32,7 +45,8 @@ Verified on the final source tree (contracts, Apple Swift package, and Xcode bui
 - `node --test contracts/verify-fixtures.test.mjs` — **21/21 passed** (schema vocabulary, health/hosts/feed/task-detail/DO push/Activity/cache/task-creation/timeline-media/summary-diffStat fixtures, SSE monotonicity, optional `ActivityContentState` telemetry & out-of-range plan/diff rejections, and validation rejections).
 - `npm --prefix packages/paseo-pronto-bridge run typecheck && npm --prefix packages/paseo-pronto-bridge test` — typecheck clean + **47/47 passed** across 7 suites (`discovery`, `git-work`, `http`, `lifecycle`, `media`, `projector`, `push-dispatcher`, including real PNG magic-byte extraction, traversal rejection, and `workspace.diffStat` projection) on the latest bridge source.
 - `npm --prefix packages/apns-worker run types && npm --prefix packages/apns-worker run typecheck && npm --prefix packages/apns-worker test` — Wrangler types & TypeScript clean + **10/10 passed** across 2 suites (`jwt`, `coordinator` including real SQLite-backed DO alarm offline pushes and `410` token pruning) on the latest worker source.
-- `swift test --package-path apple/ProntoKit` — **47/47 passed** across 4 test runs (`9 + 16 + 7 + 15` tests covering tailnet normalization, SSE byte-framing, task creation payloads, `TimelineEntry.images`, `TaskSummary.linesAdded`/`linesRemoved`, legacy `nil` + enriched `ActivityContentState` telemetry decoding, `ProntoClient.taskMedia`, binary Yes/No vs multi-answer classification, offline cache persistence, offline Allow/Deny rejection, and live recovery without mutating offline actions).
+- `swift test --package-path apple/ProntoKit` — **49/49 passed** across 4 test runs (`10 + 16 + 8 + 15` tests covering tailnet normalization, SSE byte-framing, task creation payloads, `TimelineEntry.images`, `TaskSummary.linesAdded`/`linesRemoved`, legacy `nil` + enriched `ActivityContentState` telemetry decoding, `ProntoAppGroupIdentifier` bundle resolution, App-Group-less local `Application Support` fallback `IntentExecutor` execution, `ProntoClient.taskMedia`, binary Yes/No vs multi-answer classification, offline cache persistence, offline Allow/Deny rejection, and live recovery without mutating offline actions).
+- `xcodebuild -project apple/PaseoPronto.xcodeproj -scheme PaseoPronto -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -derivedDataPath .build/relay-ios-device build` — **`BUILD SUCCEEDED`**, 0 compiler warnings, 0 errors (verifying physical-device `iphoneos` arm64 compilation with `PersonalTeam.entitlements`).
 - `xcodebuild -project apple/PaseoPronto.xcodeproj -scheme PaseoPronto -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/relay-ios build` — **`BUILD SUCCEEDED`**, 0 compiler warnings, 0 errors.
 - `xcodebuild -project apple/PaseoPronto.xcodeproj -scheme PaseoPronto -destination 'platform=macOS' -derivedDataPath .build/relay-mac build` — **`BUILD SUCCEEDED`**, 0 compiler warnings, 0 errors.
 - `node scripts/smoke-bridge.mjs http://127.0.0.1:6789` — **PASS** (`health, hosts, feed, task detail, and live SSE (heartbeat and feed_patch)`), read-only against the live local bridge without creating or modifying Paseo tasks.

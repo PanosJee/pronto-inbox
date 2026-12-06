@@ -13,7 +13,23 @@ public enum SnapshotStoreError: Error, Equatable, Sendable {
 /// The v1 disk cache. All access, including read/modify/write and eviction, coordinates on
 /// the same directory URL so independent app, widget and intent processes serialize writers.
 public actor OfflineSnapshotStore {
-    public static let appGroupIdentifier = "group.app.pronto.client"
+    public static let defaultAppGroupIdentifier = "group.app.pronto.client"
+
+    public static var appGroupIdentifier: String {
+        resolveAppGroupIdentifier(infoDictionary: Bundle.main.infoDictionary)
+    }
+
+    public static func resolveAppGroupIdentifier(infoDictionary: [String: Any]?) -> String {
+        guard let raw = infoDictionary?["ProntoAppGroupIdentifier"] as? String else {
+            return defaultAppGroupIdentifier
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("$(") else {
+            return defaultAppGroupIdentifier
+        }
+        return trimmed
+    }
+
     public enum Location: Sendable { case appGroup, applicationSupport, explicit }
     public nonisolated let directory: URL
     public nonisolated let location: Location

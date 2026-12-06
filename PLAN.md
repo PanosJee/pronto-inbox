@@ -388,3 +388,33 @@ Pure Swift 6.4 package supporting **both `.iOS(.v27)` and `.macOS(.v27)`** follo
    - Fill `apple/LocalSigning.xcconfig` with Team ID + custom Bundle ID, deploy `packages/apns-worker` with Wrangler secrets (`APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_AUTH_KEY_P8`), and verify locked-screen Push-to-Start + Approve.
 
 > **T11 Status Note (`[ ]` intentionally retained):** Verified on the final Relay + inline-agent-output codebase: `contracts/verify-fixtures.test.mjs` (18/18), `packages/paseo-pronto-bridge` typecheck + tests (45/45), `packages/apns-worker` types + typecheck + SQLite DO alarm tests (10/10), `apple/ProntoKit` `swift test` (43/43), zero-warning iOS Simulator + macOS `xcodebuild` builds, isolated macOS app binary launch check, read-only `smoke-bridge.mjs http://127.0.0.1:6789` (`PASS`), and CoreSimulator visual captures on standard iPhone (Light/Dark, Reduce Motion, Actions menu, Fleet sheet, Offline Snapshot & SSE Recovery), `iPhone Duo` Closed cover (`--display=primary`), and wide `iPad Pro 13-inch (M5)` 3-column / 2-column executive views (`.build/ui-proof/relay-final/`). Remaining open gates outside this session: unlocked macOS desktop / `MenuBarExtra` / `Device Hub` Open & Folded hinge captures (`CGSSessionScreenIsLocked == 1` blocked WindowServer capture), tailnet Serve consent (`https://login.tailscale.com/f/serve?node=nczPyM8SAt11CNTRL`), signed physical-device APNs, signed macOS App Group widget sharing, and SpringBoard-hosted Live Activity cards. See `WALKTHROUGH.md`.
+
+---
+
+## Standalone Follow-Up Tasks (Post-v1)
+
+Each item below is an independent, self-contained task that can be picked up in any order.
+
+### T12 — Remote APNs Rich Master-Session Telemetry & Subagent Filtering (`packages/paseo-pronto-bridge`, `packages/apns-worker`, `contracts`)
+- **Scope:** Parity between remote APNs push notifications/Live Activities and the local SSE `ProntoLocalActivities` telemetry (`model`, `branch`, `planCompleted`/`planTotal`/`planLabel`, `linesAdded`/`linesRemoved`, `activeSubtasks`) plus skipping `isSubagentReadOnly` subagents in `packages/paseo-pronto-bridge/server/push-dispatcher.ts` and forwarding those zero-PII fields through `PushHostEvent` → `UserPushCoordinator` → APNs payload in `packages/apns-worker/src/contracts.ts` and `coordinator.ts`.
+- **Prerequisites:** Code-only; no Apple Developer Program account required.
+
+### T13 — Enable Private Tailscale HTTPS Serve on Dev Host
+- **Scope:** Approve Tailscale Serve consent (`https://login.tailscale.com/f/serve?node=nczPyM8SAt11CNTRL`), restrict tailnet ACL grants to intended client devices, start `tailscale serve --bg --https=6789 http://127.0.0.1:6789`, and confirm `/v1/health` + `/v1/feed` load from mobile Safari over Tailscale (never expose via Funnel).
+- **Prerequisites:** Host/tailnet admin approval (can be done from mobile); no Apple Developer Program account required.
+
+### T14 — Physical iPhone Sideload & Live Lock Screen Dogfood (Free Apple ID / Personal Team)
+- **Scope:** Create gitignored `apple/LocalSigning.xcconfig` with Option A (`DEVELOPMENT_TEAM` + unique `PRONTO_BUNDLE_PREFIX`), plug iPhone into Mac and run the `PaseoPronto` scheme, trust the Personal Team certificate in **iOS Settings → General → VPN & Device Management**, pair `https://<mac>.<tailnet>.ts.net:6789`, and verify Live Activities on Lock Screen & Dynamic Island, one-tap `LiveActivityIntent` **Approve / Deny** via the local Application Support fallback, `Steer ↗`, and offline recovery.
+- **Prerequisites:** Physical USB/Xcode deploy from Mac; `iphoneos` already defaults to Personal Team entitlements (`PersonalTeam.entitlements`). Subject to Apple's 7-day free-account re-signing limit; Home Screen widgets require paid App Groups (`T17`).
+
+### T15 — Unlocked macOS Desktop, MenuBarExtra, & Unfolded Duo / Simulator Cover Sheet Verification
+- **Scope:** On an unlocked Mac session (`CGDisplayIsAsleep == false`), verify live macOS window + `MenuBarExtra`, Device Hub Unfolded Duo Landscape/Portrait bottom-right `+` & upper-right `[↻ | ···]` rail, and Simulator `⌘L` live Lock Screen Cover Sheet + interactive Lock Screen `Approve`/`Deny` tap.
+- **Prerequisites:** Unlocked macOS GUI session; no Apple Developer Program account required.
+
+### T16 — Ambient UX Ergonomics Tuning (StandBy, Apple Watch Smart Stack, Multi-Session Priority)
+- **Scope:** Dogfood and tune StandBy bedside presentation (`surface == .standBy`), Apple Watch Smart Stack Live Activity cards (`.supplementalActivityFamilies([.medium])`), multi-session Live Activity priority when >2 master sessions run simultaneously, and quick steering comment presets.
+- **Prerequisites:** Code + live dogfooding (`T14`/`T15`).
+
+### T17 — Optional Paid Apple Developer Program Upgrade (APNs Push-to-Start, App Groups, TestFlight)
+- **Scope:** Switch `apple/LocalSigning.xcconfig` to Option B (`Signed.entitlements`, `REGISTER_APP_GROUPS = YES`, `PRONTO_APNS_SANDBOX` or `PRONTO_APNS_PRODUCTION`), deploy `packages/apns-worker` with Wrangler secrets (`APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_AUTH_KEY_P8`), configure `apnsWorkerUrl` and `userPushSecret` in `paseo-pronto-bridge`, verify background APNs Push-to-Start + Durable Object alarm offline pushes while the app is killed, confirm Home Screen widget shared App Group caching, and archive for TestFlight.
+- **Prerequisites:** Enrolled paid Apple Developer Program membership ($99/yr) + Cloudflare Workers account.

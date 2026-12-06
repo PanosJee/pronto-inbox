@@ -24,14 +24,12 @@
 	<string>Paseo Pronto uses the camera to scan QR codes for pairing a Paseo bridge host.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Paseo Pronto connects to local and Tailscale Paseo bridge hosts on your network.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Paseo Pronto uses the microphone for push-to-talk dictation to your Paseo agents.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Paseo Pronto uses speech recognition to transcribe voice replies for your Paseo agents.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
 	<true/>
+	<key>ProntoAppGroupIdentifier</key>
+	<string>$(PRONTO_APP_GROUP)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

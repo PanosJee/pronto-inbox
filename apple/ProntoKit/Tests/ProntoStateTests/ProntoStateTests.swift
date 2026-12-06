@@ -237,3 +237,22 @@ private func detail(id: String, hostId: String) throws -> CachedTaskDetail {
     let streamed = try await store.mergeDiscoveredFleet(hosts: [hosts.selfHost, changed])
     #expect(streamed.hosts == discovered.hosts)
 }
+
+@Test func resolvesConfiguredAppGroupIdentifierWithFallback() {
+    #expect(
+        OfflineSnapshotStore.resolveAppGroupIdentifier(infoDictionary: ["ProntoAppGroupIdentifier": " group.com.example.pronto "])
+            == "group.com.example.pronto"
+    )
+    #expect(
+        OfflineSnapshotStore.resolveAppGroupIdentifier(infoDictionary: ["ProntoAppGroupIdentifier": "   "])
+            == OfflineSnapshotStore.defaultAppGroupIdentifier
+    )
+    #expect(
+        OfflineSnapshotStore.resolveAppGroupIdentifier(infoDictionary: ["ProntoAppGroupIdentifier": "$(PRONTO_APP_GROUP)"])
+            == OfflineSnapshotStore.defaultAppGroupIdentifier
+    )
+    #expect(
+        OfflineSnapshotStore.resolveAppGroupIdentifier(infoDictionary: nil)
+            == OfflineSnapshotStore.defaultAppGroupIdentifier
+    )
+}

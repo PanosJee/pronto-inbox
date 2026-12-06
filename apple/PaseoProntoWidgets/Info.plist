@@ -7,5 +7,7 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
+	<key>ProntoAppGroupIdentifier</key>
+	<string>$(PRONTO_APP_GROUP)</string>
 </dict>
 </plist>

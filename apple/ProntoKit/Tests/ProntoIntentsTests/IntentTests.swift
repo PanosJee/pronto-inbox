@@ -238,3 +238,39 @@ func permissionIntentPostsExactShapeAndReconcilesCache(behavior: PermissionRespo
         #expect(calls.withLock { $0.filter { $0 == "/v1/tasks/task-42" }.count } == 1)
     }
 }
+
+@Test func permissionIntentRunsAgainstLocalFallbackStoreWithoutAppGroup() async throws {
+    let health = try fixture("health")
+    let hostId = "host-mac-mini"
+    let taskId = "task-42"
+    let permissionId = "permission-1"
+    let observed = Mutex<[ObservedRequest]>([])
+    try await withBridge(port: 49128, handler: { request in
+        let captured = ObservedRequest(request)
+        observed.withLock { $0.append(captured) }
+        if captured.path == "/v1/health" { return (200, health) }
+        return (200, Data(#"{"ok":true}"#.utf8))
+    }) { seededStore, session in
+        let support = FileManager.default.temporaryDirectory
+            .appending(component: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: support) }
+        let fallbackStore = try OfflineSnapshotStore(appGroupDirectory: nil, applicationSupportDirectory: support)
+        #expect(fallbackStore.location == .applicationSupport)
+        let seededFleet = try #require(await seededStore.loadFleet())
+        try await fallbackStore.saveFleet(seededFleet)
+
+        let response = PermissionResponse(agentId: taskId, behavior: .allow)
+        try await IntentExecutor(store: fallbackStore, session: session).respond(
+            hostId: hostId, taskId: taskId, permissionId: permissionId, response: response
+        )
+        let requests = observed.withLock { $0 }
+        #expect(requests.map(\.method) == ["GET", "POST"])
+        #expect(requests.map(\.path) == ["/v1/health", "/v1/permissions/permission-1/respond"])
+        let payload = try #require(requests.last?.body)
+        #expect(try ProntoJSON.decoder().decode(PermissionResponse.self, from: payload) == response)
+        let fleet = try #require(await fallbackStore.loadFleet())
+        let feed = try #require(fleet.feeds.first(where: { $0.hostId == hostId }))
+        #expect(!feed.pendingPermissions.contains(where: { $0.id == permissionId }))
+        #expect(try await fallbackStore.loadIntentFeedback(hostId: hostId) == nil)
+    }
+}
