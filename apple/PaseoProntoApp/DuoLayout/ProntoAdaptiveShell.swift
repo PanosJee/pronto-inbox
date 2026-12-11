@@ -614,33 +614,38 @@ public struct ProntoAdaptiveShell<DetailProvider: ProntoTaskDetailProvider>: Vie
                 actionController: actionController
             )
         } else {
-            VStack(spacing: 12) {
-                Image("RelayMark")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 34, height: 34)
-                    .foregroundStyle(Color.accentColor.opacity(0.85))
-                    .accessibilityHidden(true)
+            emptyDetailState
+        }
+    }
 
-                Text("Select a Task")
-                    .font(.system(.title3, design: .serif, weight: .semibold))
-                    .foregroundStyle(RelayColors.inkPrimary)
+    @ViewBuilder
+    private var emptyDetailState: some View {
+        VStack(spacing: 12) {
+            Image("RelayMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 34, height: 34)
+                .foregroundStyle(Color.accentColor.opacity(0.85))
+                .accessibilityHidden(true)
 
-                Text("Choose a task from your inbox to inspect its prompt, latest reply, files, and steer the agent.")
-                    .font(.subheadline)
-                    .foregroundStyle(RelayColors.inkSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 320)
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RelayColors.canvas.ignoresSafeArea())
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("pronto.detail.emptyState")
-            .toolbar {
-                if !isCompactWidth {
-                    appPrimaryToolbarItems
-                }
+            Text("Select a Task")
+                .font(.system(.title3, design: .serif, weight: .semibold))
+                .foregroundStyle(RelayColors.inkPrimary)
+
+            Text("Choose a task from your inbox to inspect its prompt, latest reply, files, and steer the agent.")
+                .font(.subheadline)
+                .foregroundStyle(RelayColors.inkSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RelayColors.canvas.ignoresSafeArea())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("pronto.detail.emptyState")
+        .toolbar {
+            if !isCompactWidth {
+                appPrimaryToolbarItems
             }
         }
     }

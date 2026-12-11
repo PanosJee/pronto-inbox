@@ -318,8 +318,10 @@ public struct ProntoTaskCardView: View {
                 actionController.clearFeedback(for: item.key)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.caption2)
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(RelayColors.inkSecondary)
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss action error")

@@ -251,6 +251,8 @@ private struct ProntoTaskInspector: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(RelayColors.surfaceSunken, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
 

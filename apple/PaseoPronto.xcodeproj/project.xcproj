@@ -12,6 +12,11 @@
   },
   "packages": [
     {
+      "kind": "remote",
+      "repository": "https://github.com/Jakubantalik/Libraries.dev.git",
+      "version": { "branch": "main" },
+    },
+    {
       "kind": "local",
       "path": "ProntoKit",
     },
@@ -121,6 +126,10 @@
         }, {
           "package": "ProntoKit",
           "product-name": "ProntoState",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "Libraries.dev",
+          "product-name": "DistortionWavesKit",
           "build-phase": { "build-phase": "frameworks" },
         },
       ],

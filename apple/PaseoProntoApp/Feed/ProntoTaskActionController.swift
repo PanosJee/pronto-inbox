@@ -74,6 +74,20 @@ public struct ProntoHapticCue: Equatable, Sendable {
     }
 }
 
+/// A submitted permission decision, for views that play a response animation
+/// (e.g. the Relay approve/deny wave ring) anchored to the card that sent it.
+public struct ProntoDecisionCue: Equatable, Sendable {
+    public let taskKey: ProntoTaskKey
+    public let approved: Bool
+    public let id: UUID
+
+    public init(taskKey: ProntoTaskKey, approved: Bool, id: UUID = UUID()) {
+        self.taskKey = taskKey
+        self.approved = approved
+        self.id = id
+    }
+}
+
 /// Coordinates all feed and detail mutations through `ProntoAppServices` (`IntentExecutor`),
 /// enforcing read-only subtask guards, structured-answer validation, per-task pending state,
 /// and honest offline error surfacing.
@@ -83,6 +97,9 @@ public final class ProntoTaskActionController {
     public private(set) var pendingActionByTask: [ProntoTaskKey: ProntoPendingTaskAction] = [:]
     public private(set) var feedbackByTask: [ProntoTaskKey: ProntoTaskFeedback] = [:]
     public private(set) var lastHapticCue: ProntoHapticCue?
+    /// Set after a permission decision is accepted by the host; consumed by
+    /// views that play the Relay decision wave anchored to the card.
+    public private(set) var lastDecision: ProntoDecisionCue?
     public var activeQuestionRequest: ProntoPermissionQuestionRequest?
 
     public init() {}
@@ -194,6 +211,7 @@ public final class ProntoTaskActionController {
             )
             feedbackByTask.removeValue(forKey: taskKey)
             lastHapticCue = ProntoHapticCue(kind: approve ? .success : .warning)
+            lastDecision = ProntoDecisionCue(taskKey: taskKey, approved: approve)
             return true
         } catch {
             feedbackByTask[taskKey] = ProntoTaskFeedback(message: error.localizedDescription)
@@ -253,6 +271,7 @@ public final class ProntoTaskActionController {
             )
             feedbackByTask.removeValue(forKey: taskKey)
             lastHapticCue = ProntoHapticCue(kind: .success)
+            lastDecision = ProntoDecisionCue(taskKey: taskKey, approved: true)
             return true
         } catch {
             feedbackByTask[taskKey] = ProntoTaskFeedback(message: error.localizedDescription)

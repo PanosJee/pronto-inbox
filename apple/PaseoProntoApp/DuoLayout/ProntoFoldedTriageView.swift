@@ -13,6 +13,15 @@ public struct ProntoFoldedTriageDeck: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Namespace private var lanePillNamespace
 
+    /// One in-flight decision wave anchored to the focused card.
+    private struct DecisionRing: Equatable {
+        let approved: Bool
+        let id: UUID
+    }
+
+    @State private var activeRing: DecisionRing?
+    @State private var cardSize: CGSize = .zero
+
     private let item: ProntoFeedItem?
     private let queueCount: Int
     private let actionController: ProntoTaskActionController
@@ -97,10 +106,68 @@ public struct ProntoFoldedTriageDeck: View {
                 .padding(.top, 4)
                 .padding(.bottom, 16)
                 .animation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion), value: item?.key)
+                .onGeometryChange(for: CGSize.self) { proxy in
+                    proxy.size
+                } action: { _, newSize in
+                    cardSize = newSize
+                }
             }
             .accessibilityIdentifier("pronto.folded.triageDeck")
         }
         .background(RelayColors.canvas.ignoresSafeArea())
+        .overlay {
+            if let ring = activeRing {
+                RelayWaveRing(
+                    style: ring.approved ? .approve : .deny,
+                    source: CGRect(
+                        x: cardSize.width / 2 - 40,
+                        y: cardSize.height / 2 - 40,
+                        width: 80,
+                        height: 80
+                    ),
+                    onFinish: { activeRing = nil }
+                )
+                .id(ring.id)
+            }
+        }
+        .accessibilityAction(named: "Approve") {
+            guard let item, let permission = item.pendingPermission else { return }
+            Task {
+                await actionController.respondBinary(
+                    taskKey: item.key,
+                    task: item.task,
+                    hostName: item.hostName,
+                    isHostOffline: item.isHostOffline,
+                    permission: permission,
+                    approve: true,
+                    services: services
+                )
+            }
+        }
+        .accessibilityAction(named: item?.pendingPermission?.binaryMode == nil ? "" : "Deny") {
+            guard let item, let permission = item.pendingPermission else { return }
+            Task {
+                await actionController.respondBinary(
+                    taskKey: item.key,
+                    task: item.task,
+                    hostName: item.hostName,
+                    isHostOffline: item.isHostOffline,
+                    permission: permission,
+                    approve: false,
+                    services: services
+                )
+            }
+        }
+        .onChange(of: actionController.lastDecision) { _, decision in
+            guard
+                let decision,
+                reduceMotion == false,
+                RelayWave.isSupported,
+                let item,
+                item.key == decision.taskKey
+            else { return }
+            activeRing = DecisionRing(approved: decision.approved, id: decision.id)
+        }
         .navigationTitle(selectedHostName ?? "Inbox")
         .navigationSubtitle(Text(queueCount == 0 ? "All caught up" : "^[\(queueCount) task](inflect: true)"))
         #if os(iOS)
@@ -502,6 +569,8 @@ struct ProntoFoldedEmptySecondaryPane: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(RelayColors.surfaceSunken, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
