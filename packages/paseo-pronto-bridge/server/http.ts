@@ -6,6 +6,7 @@ import type { Host } from './discovery.js';
 import type { MediaPayload } from './media.js';
 import type { Feed, PendingPermission } from './projector.js';
 import type { TaskCreationService } from './task-creation.js';
+import { normalizeEnvFilter, projectFeedToSpec, renderMuseHtmlPage, specToJsonlPatches, uiActionRequest, type JsonRenderSpec, type UiEnvironmentFilter } from './json-render.js';
 
 export class HttpError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
@@ -27,6 +28,7 @@ export interface HttpOptions {
   hostId: string;
   tailnetDnsName(): string | undefined;
   allowedTailnetLogins?: readonly string[];
+  readOnlyUi?: boolean;
   heartbeatMs?: number;
   nextEventId?(): number;
   health(): unknown;
@@ -77,10 +79,38 @@ function routeId(value: string) {
 
 export function createBridgeHttp(options: HttpOptions) {
   const clients = new Set<ServerResponse>();
+  type UiStreamMeta = { readOnly: boolean; envFilter: UiEnvironmentFilter; projectFilter?: string };
+  const uiSseClients = new Map<ServerResponse, UiStreamMeta>();
+  const uiJsonlClients = new Map<ServerResponse, UiStreamMeta>();
   const allow = options.allowedTailnetLogins && new Set(options.allowedTailnetLogins);
   let heartbeat: NodeJS.Timeout | undefined;
   let seq = 0;
+  function writeUiSpec(feed: Feed) {
+    if (!uiSseClients.size && !uiJsonlClients.size) return;
+    const hostLabel = options.tailnetDnsName() ?? options.hostId;
+    const cache = new Map<string, JsonRenderSpec>();
+    const specFor = (meta: UiStreamMeta) => {
+      const key = `${meta.readOnly ? '1' : '0'}|${meta.envFilter}|${meta.projectFilter ?? ''}`;
+      let spec = cache.get(key);
+      if (!spec) {
+        spec = projectFeedToSpec(feed, { hostLabel, ...meta });
+        cache.set(key, spec);
+      }
+      return spec;
+    };
+    for (const [res, meta] of uiSseClients) {
+      const frame = `id: ${options.nextEventId?.() ?? ++seq}\nevent: spec_patch\ndata: ${JSON.stringify(specFor(meta))}\n\n`;
+      if (res.writableLength > 256 * 1024) res.destroy();
+      else res.write(frame);
+    }
+    for (const [res, meta] of uiJsonlClients) {
+      const chunk = specToJsonlPatches(specFor(meta));
+      if (res.writableLength > 256 * 1024) res.destroy();
+      else res.write(chunk);
+    }
+  }
   function write<Event extends keyof Events>(event: Event, data: Events[Event], client?: ServerResponse) {
+    if (!client && event === 'feed_patch') writeUiSpec(data as Feed);
     if (!client && !clients.size) return;
     const frame = `id: ${options.nextEventId?.() ?? ++seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of client ? [client] : clients) {
@@ -104,6 +134,26 @@ export function createBridgeHttp(options: HttpOptions) {
     try { write('feed_patch', options.feed(), res); }
     catch (error) { if (!(error instanceof HttpError) || error.status !== 503) throw error; }
   }
+  function uiStream(res: ServerResponse, meta: UiStreamMeta, format: 'sse' | 'jsonl') {
+    const hostLabel = options.tailnetDnsName() ?? options.hostId;
+    if (format === 'jsonl') {
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-store, no-transform', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff' });
+      res.flushHeaders();
+      uiJsonlClients.set(res, meta);
+      res.once('close', () => uiJsonlClients.delete(res));
+      try { res.write(specToJsonlPatches(projectFeedToSpec(options.feed(), { hostLabel, ...meta }))); }
+      catch (error) { if (!(error instanceof HttpError) || error.status !== 503) throw error; }
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-store, no-transform', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff' });
+    res.flushHeaders();
+    uiSseClients.set(res, meta);
+    res.once('close', () => uiSseClients.delete(res));
+    try {
+      const spec = projectFeedToSpec(options.feed(), { hostLabel, ...meta });
+      res.write(`id: ${options.nextEventId?.() ?? ++seq}\nevent: spec_patch\ndata: ${JSON.stringify(spec)}\n\n`);
+    } catch (error) { if (!(error instanceof HttpError) || error.status !== 503) throw error; }
+  }
   async function route(req: IncomingMessage, res: ServerResponse) {
     // Browser origins are not clients. Bind HTTP authority to loopback or this verified MagicDNS
     // name so an arbitrary DNS name cannot reach the local service via rebinding.
@@ -114,21 +164,50 @@ export function createBridgeHttp(options: HttpOptions) {
     const host = req.headers.host?.toLowerCase();
     const port = (server.address() as AddressInfo | null)?.port;
     const dns = options.tailnetDnsName();
-    if (req.socket.remoteAddress !== '127.0.0.1' || req.headers.origin !== undefined ||
-      (host !== `127.0.0.1:${port}` && host !== `localhost:${port}` &&
-        (!dns || (host !== `${dns}:${options.servePort}` && !(options.servePort === 443 && host === dns))))) {
+    const allowedHost = host === `127.0.0.1:${port}` || host === `localhost:${port}` ||
+      Boolean(dns && (host === `${dns}:${options.servePort}` || (options.servePort === 443 && host === dns)));
+    const path = req.url?.split('?', 1)[0];
+    const origin = req.headers.origin?.toLowerCase();
+    const sameOriginUiAction = path === '/v1/ui/action' && origin !== undefined &&
+      (origin === `http://${host}` || origin === `https://${host}`);
+    if (req.socket.remoteAddress !== '127.0.0.1' || !allowedHost || (origin !== undefined && !sameOriginUiAction)) {
       throw new HttpError(403, 'forbidden', 'Bridge requests must come through loopback or Tailscale Serve.');
     }
     const login = req.headersDistinct['tailscale-user-login'];
     if (allow && (login?.length !== 1 || !allow.has(login[0]!))) {
       throw new HttpError(403, 'forbidden', 'Tailnet login is not allowed.');
     }
-    const path = req.url?.split('?', 1)[0];
     if (req.method === 'GET') {
       if (path === '/v1/health') return sendJson(res, 200, options.health());
       if (path === '/v1/hosts') return sendJson(res, 200, options.hosts());
       if (path === '/v1/feed') return sendJson(res, 200, options.feed());
       if (path === '/v1/events') return stream(res);
+      if (path === '/ui' || path === '/ui/') {
+        const query = new URLSearchParams(req.url?.slice(path.length + 1));
+        const readOnly = Boolean(options.readOnlyUi || query.get('readonly') === '1');
+        const envFilter = normalizeEnvFilter(query.get('env'));
+        const projectFilter = query.get('project')?.trim() || undefined;
+        const html = renderMuseHtmlPage({ readOnly, hostLabel: options.tailnetDnsName() ?? options.hostId, envFilter, projectFilter });
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.end(html);
+        return;
+      }
+      if (path === '/v1/ui/spec') {
+        const query = new URLSearchParams(req.url?.slice(path.length + 1));
+        const readOnly = Boolean(options.readOnlyUi || query.get('readonly') === '1');
+        const envFilter = normalizeEnvFilter(query.get('env'));
+        const projectFilter = query.get('project')?.trim() || undefined;
+        const spec = projectFeedToSpec(options.feed(), { hostLabel: options.tailnetDnsName() ?? options.hostId, readOnly, envFilter, projectFilter });
+        return sendJson(res, 200, spec);
+      }
+      if (path === '/v1/ui/stream') {
+        const query = new URLSearchParams(req.url?.slice(path.length + 1));
+        const readOnly = Boolean(options.readOnlyUi || query.get('readonly') === '1');
+        const envFilter = normalizeEnvFilter(query.get('env'));
+        const projectFilter = query.get('project')?.trim() || undefined;
+        const format = query.get('format') === 'jsonl' ? 'jsonl' : 'sse';
+        return uiStream(res, { readOnly, envFilter, projectFilter }, format);
+      }
       if (path === '/v1/task-creation') {
         const query = new URLSearchParams(req.url?.slice(path.length + 1));
         let workspaceId: string | undefined;
@@ -160,6 +239,19 @@ export function createBridgeHttp(options: HttpOptions) {
       if (task) return sendJson(res, 200, await options.detail(routeId(task)));
     } else if (req.method === 'POST') {
       if (path === '/v1/tasks') return sendJson(res, 201, await options.taskCreation.create(await readJson(req, createTaskRequest)));
+      if (path === '/v1/ui/action') {
+        if (options.readOnlyUi) throw new HttpError(403, 'ui_read_only', 'This json-render surface is read-only.');
+        const payload = await readJson(req, uiActionRequest);
+        if (payload.action === 'permission.respond') {
+          await options.permission(routeId(payload.params.permissionId), {
+            agentId: routeId(payload.params.agentId),
+            behavior: payload.params.behavior,
+          });
+        } else {
+          await options.action(routeId(payload.params.taskId), { action: payload.params.type });
+        }
+        return sendJson(res, 200, { ok: true });
+      }
       const actionId = /^\/v1\/tasks\/([^/]+)\/action$/.exec(path ?? '')?.[1];
       const permissionId = /^\/v1\/permissions\/([^/]+)\/respond$/.exec(path ?? '')?.[1];
       if (actionId) await options.action(routeId(actionId), await readJson(req, taskAction));
@@ -200,6 +292,10 @@ export function createBridgeHttp(options: HttpOptions) {
       heartbeat = undefined;
       for (const res of clients) res.end();
       clients.clear();
+      for (const res of uiSseClients.keys()) res.end();
+      uiSseClients.clear();
+      for (const res of uiJsonlClients.keys()) res.end();
+      uiJsonlClients.clear();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
         server.closeAllConnections();
