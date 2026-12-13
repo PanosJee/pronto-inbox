@@ -19,6 +19,8 @@ public struct ProntoJsonRenderSurfaceView: View {
     @State private var envFilter = "all"
     @State private var projectFilter = ""
     @State private var availableProjects: [String] = []
+    @State private var inspectedTaskId: String?
+    @State private var detailSpec: Spec?
 
     public init(baseURL: URL, hostTitle: String, readOnly: Bool = false) {
         self.baseURL = baseURL
@@ -29,14 +31,35 @@ public struct ProntoJsonRenderSurfaceView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                filterBar
-                if let spec {
-                    JSONRenderView(
-                        spec: spec,
-                        registry: makeRegistry(),
-                        loading: isStreaming
-                    )
-                } else if let errorMessage {
+                if let inspectedTaskId {
+                    Button {
+                        self.inspectedTaskId = nil
+                        self.detailSpec = nil
+                    } label: {
+                        Label("Back to Feed", systemImage: "chevron.left")
+                    }
+                    .buttonStyle(.bordered)
+
+                    if let detailSpec {
+                        JSONRenderView(
+                            spec: detailSpec,
+                            registry: makeRegistry(),
+                            loading: false
+                        )
+                    } else {
+                        ProgressView("Loading \(inspectedTaskId)…")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 32)
+                    }
+                } else {
+                    filterBar
+                    if let spec {
+                        JSONRenderView(
+                            spec: spec,
+                            registry: makeRegistry(),
+                            loading: isStreaming
+                        )
+                    } else if let errorMessage {
                     ContentUnavailableView(
                         "Unable to Load Live Surface",
                         systemImage: "wifi.exclamationmark",
@@ -46,6 +69,7 @@ public struct ProntoJsonRenderSurfaceView: View {
                     ProgressView(statusText)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 48)
+                    }
                 }
             }
             .padding()
@@ -83,6 +107,11 @@ public struct ProntoJsonRenderSurfaceView: View {
             actions: [
                 "permission.respond": { params in
                     Task { await sendAction(name: "permission.respond", params: params) }
+                },
+                "task.inspect": { params in
+                    if case let .string(taskId) = params["taskId"] {
+                        Task { await loadTaskDetail(taskId: taskId) }
+                    }
                 },
                 "task.action": { params in
                     Task { await sendAction(name: "task.action", params: params) }
@@ -161,6 +190,23 @@ public struct ProntoJsonRenderSurfaceView: View {
         }
         if names != availableProjects {
             availableProjects = names
+        }
+    }
+
+    @MainActor
+    private func loadTaskDetail(taskId: String) async {
+        inspectedTaskId = taskId
+        detailSpec = nil
+        var query: [URLQueryItem] = []
+        if readOnly { query.append(URLQueryItem(name: "readonly", value: "1")) }
+        guard let url = endpointURL(path: "v1/ui/tasks/\(taskId)/spec", queryItems: query) else { return }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            if let json = String(data: data, encoding: .utf8), let decoded = Spec.decodePartial(json) {
+                detailSpec = decoded
+            }
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

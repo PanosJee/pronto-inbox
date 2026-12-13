@@ -6,7 +6,7 @@ import type { Host } from './discovery.js';
 import type { MediaPayload } from './media.js';
 import type { Feed, PendingPermission } from './projector.js';
 import type { TaskCreationService } from './task-creation.js';
-import { normalizeEnvFilter, projectFeedToSpec, renderMuseHtmlPage, specToJsonlPatches, uiActionRequest, type JsonRenderSpec, type UiEnvironmentFilter } from './json-render.js';
+import { normalizeEnvFilter, projectFeedToSpec, projectTaskDetailToSpec, renderMuseHtmlPage, specToJsonlPatches, uiActionRequest, type JsonRenderSpec, type TaskDetailLike, type UiEnvironmentFilter } from './json-render.js';
 
 export class HttpError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
@@ -207,6 +207,13 @@ export function createBridgeHttp(options: HttpOptions) {
         const projectFilter = query.get('project')?.trim() || undefined;
         const format = query.get('format') === 'jsonl' ? 'jsonl' : 'sse';
         return uiStream(res, { readOnly, envFilter, projectFilter }, format);
+      }
+      const uiTaskId = /^\/v1\/ui\/tasks\/([^/]+)\/spec$/.exec(path ?? '')?.[1];
+      if (uiTaskId && path) {
+        const query = new URLSearchParams(req.url?.slice(path.length + 1));
+        const readOnly = Boolean(options.readOnlyUi || query.get('readonly') === '1');
+        const detail = await options.detail(routeId(uiTaskId)) as TaskDetailLike;
+        return sendJson(res, 200, projectTaskDetailToSpec(detail, { hostLabel: options.tailnetDnsName() ?? options.hostId, readOnly }));
       }
       if (path === '/v1/task-creation') {
         const query = new URLSearchParams(req.url?.slice(path.length + 1));

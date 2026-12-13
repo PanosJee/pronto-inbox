@@ -46,6 +46,51 @@ export const uiActionRequest = z.discriminatedUnion('action', [
 export type UiActionRequest = z.infer<typeof uiActionRequest>;
 
 type FeedTask = Feed['lanes']['waiting'][number];
+export interface TaskDetailLike {
+  id: string;
+  hostId?: string;
+  lane?: string;
+  status: string;
+  failed?: boolean;
+  title: string;
+  projectName?: string;
+  workspaceName?: string;
+  provider?: string;
+  model?: string;
+  thinkingLevel?: string;
+  mode?: string;
+  topPermission?: PendingPermission;
+  lastError?: string;
+  linesAdded?: number;
+  linesRemoved?: number;
+  planSummary?: { completed: number; total: number };
+  properties?: {
+    workspaceKind?: string;
+    directory?: string;
+    branch?: string;
+    linkedPrUrl?: string;
+    linkedPrNumber?: number;
+    labels?: { name: string; color?: string }[];
+    parentTitle?: string;
+  };
+  usage?: {
+    contextRatio?: number;
+    inputTokens?: number;
+    cachedTokens?: number;
+    outputTokens?: number;
+    totalCostUsd?: number;
+    lastTurnDurationMs?: number;
+  };
+  workSummary?: {
+    summary?: string;
+    files?: { path: string; linesAdded?: number; linesRemoved?: number }[];
+  };
+  firstPrompt?: string;
+  lastReply?: string;
+  subtasks?: FeedTask[];
+  timeline?: { id: string; kind: string; at?: string; text?: string; title?: string }[];
+}
+
 
 function resolveTaskMeta(task: { id: string; provider?: string; model?: string; projectName?: string; workspaceName?: string }) {
   const isTern = task.id.startsWith('tern-') || Boolean(task.provider?.startsWith('tern/'));
@@ -358,7 +403,25 @@ export function projectFeedToSpec(feed: Feed, options: ProjectUiSpecOptions = {}
           icon: laneIcon(key),
           tint: laneTint(key),
         },
-        children: trailingChildren,
+        on: {
+          press: {
+            action: 'task.inspect',
+            params: { taskId: task.id },
+          },
+        },
+        children: [
+          ...trailingChildren,
+          addElement(elements, `${itemId}-inspect`, {
+            type: 'Button',
+            props: { label: 'Inspect', variant: 'secondary', icon: 'info.circle' },
+            on: {
+              press: {
+                action: 'task.inspect',
+                params: { taskId: task.id },
+              },
+            },
+          }),
+        ],
       });
     });
 
@@ -401,6 +464,254 @@ export function projectFeedToSpec(feed: Feed, options: ProjectUiSpecOptions = {}
   };
 }
 
+
+export function projectTaskDetailToSpec(
+  detail: TaskDetailLike,
+  options: { hostLabel?: string; readOnly?: boolean } = {},
+): JsonRenderSpec {
+  const elements: Record<string, JsonRenderElement> = {};
+  const readOnly = options.readOnly ?? false;
+  const meta = resolveTaskMeta(detail);
+  const rootChildren: string[] = [];
+
+  const badgeIds: string[] = [
+    addElement(elements, 'detail-env', {
+      type: 'Badge',
+      props: { text: meta.environment, variant: meta.environment === 'Tern' ? 'outline' : 'secondary' },
+    }),
+  ];
+  if (meta.project) {
+    badgeIds.push(addElement(elements, 'detail-project', {
+      type: 'Badge',
+      props: { text: meta.project, variant: 'secondary' },
+    }));
+  }
+  badgeIds.push(addElement(elements, 'detail-status', {
+    type: 'Badge',
+    props: {
+      text: detail.failed ? 'Failed' : detail.status,
+      variant: statusBadgeVariant(detail.status, Boolean(detail.failed)),
+    },
+  }));
+
+  rootChildren.push(addElement(elements, 'detail-header', {
+    type: 'Stack',
+    props: { direction: 'vertical', gap: 'xs' },
+    children: [
+      addElement(elements, 'detail-title', {
+        type: 'Heading',
+        props: { text: detail.title, level: 'h1' },
+      }),
+      addElement(elements, 'detail-subtitle', {
+        type: 'Text',
+        props: { text: formatTaskSubtitle(detail), variant: 'muted' },
+      }),
+      addElement(elements, 'detail-badges', {
+        type: 'Stack',
+        props: { direction: 'horizontal', gap: 'sm' },
+        children: badgeIds,
+      }),
+    ],
+  }));
+
+  if (!readOnly) {
+    const actionIds: string[] = [];
+    if (detail.lane === 'running' || detail.status === 'running') {
+      actionIds.push(addElement(elements, 'detail-action-stop', {
+        type: 'Button',
+        props: { label: 'Stop', variant: 'danger', icon: 'stop.fill' },
+        on: { press: { action: 'task.action', params: { taskId: detail.id, type: 'stop' } } },
+      }));
+    }
+    if (detail.lane === 'review') {
+      actionIds.push(addElement(elements, 'detail-action-read', {
+        type: 'Button',
+        props: { label: 'Mark Read', variant: 'primary', icon: 'checkmark' },
+        on: { press: { action: 'task.action', params: { taskId: detail.id, type: 'mark_read' } } },
+      }));
+    }
+    actionIds.push(addElement(elements, 'detail-action-archive', {
+      type: 'Button',
+      props: {
+        label: detail.lane === 'archived' ? 'Unarchive' : 'Archive',
+        variant: 'secondary',
+        icon: 'archivebox',
+      },
+      on: {
+        press: {
+          action: 'task.action',
+          params: { taskId: detail.id, type: detail.lane === 'archived' ? 'unarchive' : 'archive' },
+        },
+      },
+    }));
+    rootChildren.push(addElement(elements, 'detail-actions', {
+      type: 'Stack',
+      props: { direction: 'horizontal', gap: 'sm' },
+      children: actionIds,
+    }));
+  }
+
+  if (detail.lastError) {
+    rootChildren.push(addElement(elements, 'detail-error', {
+      type: 'Alert',
+      props: { title: 'Error', message: detail.lastError, type: 'error' },
+    }));
+  }
+
+  if (detail.topPermission) {
+    rootChildren.push(permissionCard(elements, detail.topPermission, 0, readOnly));
+  }
+
+  const metricIds: string[] = [];
+  if (detail.usage?.contextRatio !== undefined) {
+    metricIds.push(addElement(elements, 'detail-metric-context', {
+      type: 'Metric',
+      props: { label: 'Context', value: `${Math.round(detail.usage.contextRatio * 100)}%`, icon: 'gauge.medium', tint: 'blue' },
+    }));
+  }
+  if (detail.usage?.totalCostUsd !== undefined) {
+    metricIds.push(addElement(elements, 'detail-metric-cost', {
+      type: 'Metric',
+      props: { label: 'Cost', value: `$${detail.usage.totalCostUsd.toFixed(2)}`, icon: 'dollarsign.circle', tint: 'green' },
+    }));
+  }
+  if (detail.usage?.inputTokens !== undefined || detail.usage?.outputTokens !== undefined) {
+    const totalTokens = (detail.usage.inputTokens ?? 0) + (detail.usage.outputTokens ?? 0);
+    metricIds.push(addElement(elements, 'detail-metric-tokens', {
+      type: 'Metric',
+      props: { label: 'Tokens', value: totalTokens >= 1000 ? `${(totalTokens / 1000).toFixed(1)}k` : String(totalTokens), icon: 'number', tint: 'purple' },
+    }));
+  }
+  if (detail.linesAdded !== undefined || detail.linesRemoved !== undefined) {
+    metricIds.push(addElement(elements, 'detail-metric-diff', {
+      type: 'Metric',
+      props: { label: 'Diff', value: `+${detail.linesAdded ?? 0} / -${detail.linesRemoved ?? 0}`, icon: 'doc.text', tint: 'orange' },
+    }));
+  }
+  if (metricIds.length > 0) {
+    rootChildren.push(addElement(elements, 'detail-metrics', {
+      type: 'Grid',
+      props: { columns: Math.min(4, metricIds.length), gap: 'sm' },
+      children: metricIds,
+    }));
+  }
+
+  const propItems: string[] = [];
+  const addProp = (key: string, title: string, value?: string) => {
+    if (!value) return;
+    propItems.push(addElement(elements, `detail-prop-${key}`, {
+      type: 'ListItem',
+      props: { title, subtitle: value, icon: 'info.circle', tint: 'blue' },
+    }));
+  };
+  addProp('branch', 'Branch', detail.properties?.branch);
+  addProp('dir', 'Directory', detail.properties?.directory);
+  if (detail.properties?.linkedPrNumber) {
+    addProp('pr', 'Pull Request', `#${detail.properties.linkedPrNumber}${detail.properties.linkedPrUrl ? ` · ${detail.properties.linkedPrUrl}` : ''}`);
+  }
+  addProp('mode', 'Mode', [detail.mode, detail.thinkingLevel].filter(Boolean).join(' · ') || undefined);
+  if (detail.planSummary) {
+    addProp('plan', 'Plan', `${detail.planSummary.completed} / ${detail.planSummary.total} completed`);
+  }
+  addProp('parent', 'Parent Session', detail.properties?.parentTitle);
+  if (propItems.length > 0) {
+    rootChildren.push(addElement(elements, 'detail-properties', {
+      type: 'List',
+      props: { title: 'Properties' },
+      children: propItems,
+    }));
+  }
+
+  const files = detail.workSummary?.files ?? [];
+  if (files.length > 0) {
+    const fileItems = files.slice(0, 20).map((file, idx) =>
+      addElement(elements, `detail-file-${idx}`, {
+        type: 'ListItem',
+        props: {
+          title: file.path,
+          subtitle: `+${file.linesAdded ?? 0} / -${file.linesRemoved ?? 0}`,
+          icon: 'doc.badge.ellipsis',
+          tint: 'orange',
+        },
+      }),
+    );
+    rootChildren.push(addElement(elements, 'detail-files', {
+      type: 'List',
+      props: { title: `Edited Files (${files.length})` },
+      children: fileItems,
+    }));
+  }
+
+  const timeline = (detail.timeline ?? []).filter((entry) => entry.text || entry.title).slice(-8);
+  if (timeline.length > 0) {
+    const timelineItems = timeline.map((entry, idx) => {
+      const raw = (entry.text ?? entry.title ?? '').trim();
+      const preview = raw.length > 220 ? `${raw.slice(0, 217)}…` : raw;
+      return addElement(elements, `detail-timeline-${idx}`, {
+        type: 'ListItem',
+        props: {
+          title: entry.kind.toUpperCase(),
+          subtitle: preview,
+          icon: entry.kind === 'user' ? 'person.fill' : 'sparkles',
+          tint: entry.kind === 'user' ? 'blue' : 'purple',
+        },
+      });
+    });
+    rootChildren.push(addElement(elements, 'detail-timeline', {
+      type: 'List',
+      props: { title: `Recent Activity (${timeline.length})` },
+      children: timelineItems,
+    }));
+  }
+
+  const subtasks = detail.subtasks ?? [];
+  if (subtasks.length > 0) {
+    const subItems = subtasks.slice(0, 10).map((sub, idx) =>
+      addElement(elements, `detail-subtask-${idx}`, {
+        type: 'ListItem',
+        props: {
+          title: sub.title,
+          subtitle: formatTaskSubtitle(sub),
+          icon: laneIcon(sub.lane),
+          tint: laneTint(sub.lane),
+        },
+        on: { press: { action: 'task.inspect', params: { taskId: sub.id } } },
+        children: [
+          addElement(elements, `detail-subtask-${idx}-inspect`, {
+            type: 'Button',
+            props: { label: 'Inspect', variant: 'secondary', icon: 'info.circle' },
+            on: { press: { action: 'task.inspect', params: { taskId: sub.id } } },
+          }),
+        ],
+      }),
+    );
+    rootChildren.push(addElement(elements, 'detail-subtasks', {
+      type: 'List',
+      props: { title: `Subtasks (${subtasks.length})` },
+      children: subItems,
+    }));
+  }
+
+  addElement(elements, 'root', {
+    type: 'Stack',
+    props: { direction: 'vertical', gap: 'md' },
+    children: rootChildren,
+  });
+
+  return {
+    root: 'root',
+    elements,
+    state: {
+      taskId: detail.id,
+      hostId: detail.hostId ?? options.hostLabel ?? '',
+      environment: meta.environment,
+      project: meta.project ?? null,
+      status: detail.status,
+      lane: detail.lane ?? null,
+      readOnly,
+    },
+  };
+}
 export function specToJsonlPatches(spec: JsonRenderSpec): string {
   const ops: JsonPatchOperation[] = [
     { op: 'replace', path: '/root', value: spec.root },
@@ -558,8 +869,35 @@ export function renderMuseHtmlPage(options: {
     const envButtons = Array.from(document.querySelectorAll('[data-env]'));
     let currentSpec = null;
     let eventSource = null;
+    let inspectedTaskId = null;
+    async function openTaskDetail(taskId) {
+      inspectedTaskId = taskId;
+      statusEl.textContent = 'Loading session…';
+      try {
+        const qs = readOnly ? '?readonly=1' : '';
+        const res = await fetch('/v1/ui/tasks/' + encodeURIComponent(taskId) + '/spec' + qs);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const spec = await res.json();
+        const backBtn = document.createElement('button');
+        backBtn.textContent = '← Back to feed';
+        backBtn.addEventListener('click', () => { inspectedTaskId = null; reloadFiltered(); });
+        const wrap = document.createElement('div');
+        wrap.className = 'stack-v';
+        wrap.append(backBtn, renderNode(spec, spec.root));
+        app.replaceChildren(wrap);
+        statusEl.textContent = 'Inspecting ' + taskId;
+      } catch (err) {
+        statusEl.textContent = 'Failed to load session: ' + err.message;
+      }
+    }
+
     async function dispatchAction(binding) {
-      if (readOnly || !binding) return;
+      if (!binding) return;
+      if (binding.action === 'task.inspect' && binding.params && binding.params.taskId) {
+        await openTaskDetail(binding.params.taskId);
+        return;
+      }
+      if (readOnly) return;
       statusEl.textContent = 'Running ' + binding.action + '…';
       try {
         const res = await fetch('/v1/ui/action', {

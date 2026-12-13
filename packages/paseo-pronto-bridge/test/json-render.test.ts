@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createBridgeHttp } from '../server/http.js';
-import { projectFeedToSpec, specToJsonlPatches } from '../server/json-render.js';
+import { projectFeedToSpec, projectTaskDetailToSpec, specToJsonlPatches } from '../server/json-render.js';
 import type { Feed } from '../server/projector.js';
 
 function sampleFeed(): Feed {
@@ -139,6 +139,36 @@ describe('json-render projection and HTTP endpoints', () => {
     expect(wrongProject.elements['empty-alert']).toBeDefined();
   });
 
+  it('projects TaskDetail into a json-render Spec with metrics, properties, files, and timeline', () => {
+    const spec = projectTaskDetailToSpec({
+      id: 'tern-block-1',
+      hostId: 'pronto-host-1',
+      lane: 'running',
+      status: 'running',
+      title: 'Refactor projector',
+      projectName: 'paseo-pronto',
+      workspaceName: 'main',
+      provider: 'tern/omp',
+      model: 'sonnet',
+      linesAdded: 42,
+      linesRemoved: 7,
+      properties: { branch: 'main', directory: '/Users/dev/paseo-pronto', linkedPrNumber: 12 },
+      usage: { contextRatio: 0.35, totalCostUsd: 0.42, inputTokens: 12000, outputTokens: 3000 },
+      workSummary: { files: [{ path: 'server/json-render.ts', linesAdded: 42, linesRemoved: 7 }] },
+      timeline: [{ id: 'e1', kind: 'user', text: 'Add task detail spec' }],
+    });
+    expect(spec.root).toBe('root');
+    expect(spec.elements['detail-metric-context']?.props.value).toBe('35%');
+    expect(spec.elements['detail-metric-cost']?.props.value).toBe('$0.42');
+    expect(spec.elements['detail-prop-branch']?.props.subtitle).toBe('main');
+    expect(spec.elements['detail-file-0']?.props.title).toBe('server/json-render.ts');
+    expect(spec.elements['detail-timeline-0']?.props.subtitle).toBe('Add task detail spec');
+    expect(spec.elements['detail-action-stop']?.on?.press).toEqual({
+      action: 'task.action',
+      params: { taskId: 'tern-block-1', type: 'stop' },
+    });
+  });
+
   it('serves /ui, /v1/ui/spec, /v1/ui/stream, and dispatches /v1/ui/action', async () => {
     const actionSpy = vi.fn(async () => undefined);
     const permissionSpy = vi.fn(async () => undefined);
@@ -150,7 +180,15 @@ describe('json-render projection and HTTP endpoints', () => {
       health: () => ({ ok: true }),
       hosts: () => ({ hosts: [] }),
       feed: () => sampleFeed(),
-      detail: async () => ({}),
+      detail: async (id) => ({
+        id,
+        hostId: 'pronto-host-1',
+        lane: 'running',
+        status: 'running',
+        title: 'Refactor projector',
+        projectName: 'paseo-pronto',
+        provider: 'tern/omp',
+      }),
       taskCreation: { options: async () => ({ workspaces: [], providers: [], models: [] }), create: async () => ({ taskId: 't1' }) },
       action: actionSpy,
       permission: permissionSpy,
@@ -168,6 +206,13 @@ describe('json-render projection and HTTP endpoints', () => {
       const spec = await specRes.json() as { root: string; elements: Record<string, unknown> };
       expect(spec.root).toBe('root');
       expect(spec.elements['perm-0']).toBeDefined();
+      const detailSpecRes = await fetch(`http://127.0.0.1:${port}/v1/ui/tasks/tern-block-1/spec?readonly=1`);
+      expect(detailSpecRes.status).toBe(200);
+      const detailSpec = await detailSpecRes.json() as { root: string; elements: Record<string, unknown>; state: { readOnly: boolean; taskId: string } };
+      expect(detailSpec.root).toBe('root');
+      expect(detailSpec.state.taskId).toBe('tern-block-1');
+      expect(detailSpec.state.readOnly).toBe(true);
+      expect(detailSpec.elements['detail-action-stop']).toBeUndefined();
 
       const actRes = await fetch(`http://127.0.0.1:${port}/v1/ui/action`, {
         method: 'POST',
