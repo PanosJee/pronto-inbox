@@ -10,22 +10,10 @@ let package = Package(
         .library(name: "ProntoState", targets: ["ProntoState"]),
         .library(name: "ProntoIntents", targets: ["ProntoIntents"]),
     ],
-    dependencies: [
-        .package(url: "https://github.com/vercel-labs/json-render", from: "0.23.1"),
-    ],
     targets: [
         .target(name: "ProntoModels"),
         .target(name: "ProntoClient", dependencies: ["ProntoModels"]),
-        .target(
-            name: "ProntoState",
-            dependencies: [
-                "ProntoClient",
-                "ProntoModels",
-                .product(name: "JSONRenderCore", package: "json-render"),
-                .product(name: "JSONRenderSwiftUI", package: "json-render"),
-                .product(name: "JSONRenderCatalog", package: "json-render"),
-            ]
-        ),
+        .target(name: "ProntoState", dependencies: ["ProntoClient", "ProntoModels"]),
         .target(name: "ProntoIntents", dependencies: ["ProntoState", "ProntoClient", "ProntoModels"]),
         .testTarget(name: "ProntoModelsTests", dependencies: ["ProntoModels"]),
         .testTarget(name: "ProntoClientTests", dependencies: ["ProntoClient", "ProntoModels"]),
