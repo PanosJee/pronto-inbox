@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { z } from 'zod';
-import { createTaskRequest, deviceRegistration, idPattern, permissionResponse, taskAction, taskCreationWorkspaceId, type DeviceRegistration, type PermissionResponse, type TaskAction } from '../shared/wire.js';
+import { createTaskRequest, deviceRegistration, idPattern, permissionResponse, taskAction, taskCreationTarget, type DeviceRegistration, type PermissionResponse, type TaskAction } from '../shared/wire.js';
 import type { Host } from './discovery.js';
 import type { MediaPayload } from './media.js';
 import type { Feed, PendingPermission } from './projector.js';
@@ -43,6 +43,12 @@ export interface HttpOptions {
   forwardDeviceRegistration?(device: DeviceRegistration): Promise<void>;
 }
 
+export interface BridgeHttp {
+  publish<Event extends keyof Events>(event: Event, data: Events[Event], client?: ServerResponse): void;
+  listen(): Promise<number>;
+  close(): Promise<void>;
+}
+
 const bodyLimit = 64 * 1024;
 async function readJson<T>(req: IncomingMessage, schema: z.ZodType<T>): Promise<T> {
   if (req.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
@@ -77,7 +83,7 @@ function routeId(value: string) {
   return id;
 }
 
-export function createBridgeHttp(options: HttpOptions) {
+export function createBridgeHttp(options: HttpOptions): BridgeHttp {
   const clients = new Set<ServerResponse>();
   type UiStreamMeta = { readOnly: boolean; envFilter: UiEnvironmentFilter; projectFilter?: string };
   const uiSseClients = new Map<ServerResponse, UiStreamMeta>();
@@ -217,14 +223,30 @@ export function createBridgeHttp(options: HttpOptions) {
       }
       if (path === '/v1/task-creation') {
         const query = new URLSearchParams(req.url?.slice(path.length + 1));
-        let workspaceId: string | undefined;
+        let projectId: string | undefined;
+        let folderPath: string | undefined;
         for (const [key, value] of query) {
-          if (key !== 'workspaceId' || workspaceId !== undefined || !taskCreationWorkspaceId.safeParse(value).success) {
-            throw new HttpError(400, 'invalid_request', 'Expected a single workspaceId query parameter or none.');
+          if (key === 'projectId' && projectId === undefined && folderPath === undefined && taskCreationTarget.safeParse(value).success) {
+            projectId = value;
+          } else if (key === 'path' && folderPath === undefined && projectId === undefined && taskCreationTarget.safeParse(value).success) {
+            folderPath = value;
+          } else {
+            throw new HttpError(400, 'invalid_request', 'Expected a single projectId or path query parameter, or none.');
           }
-          workspaceId = value;
         }
-        return sendJson(res, 200, await options.taskCreation.options(workspaceId));
+        const target = projectId !== undefined ? { projectId } : folderPath !== undefined ? { path: folderPath } : undefined;
+        return sendJson(res, 200, await options.taskCreation.options(target));
+      }
+      if (path === '/v1/task-creation/folders') {
+        const query = new URLSearchParams(req.url?.slice(path.length + 1));
+        let folderPath: string | undefined;
+        for (const [key, value] of query) {
+          if (key !== 'path' || folderPath !== undefined || !taskCreationTarget.safeParse(value).success) {
+            throw new HttpError(400, 'invalid_request', 'Expected a single path query parameter or none.');
+          }
+          folderPath = value;
+        }
+        return sendJson(res, 200, await options.taskCreation.folders(folderPath));
       }
       const mediaMatch = /^\/v1\/tasks\/([^/]+)\/media\/([^/]+)$/.exec(path ?? '');
       if (mediaMatch) {

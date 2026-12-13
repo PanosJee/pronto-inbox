@@ -1,7 +1,7 @@
 {
-  "workspaces": [
-    { "id": "workspace+team&blue", "name": "Release", "projectName": "Storefront" },
-    { "id": "workspace-notes", "name": "Notes" }
+  "projects": [
+    { "id": "proj-notes", "name": "Notes", "path": "/private/notes", "kind": "directory" },
+    { "id": "proj+team&blue", "name": "Storefront", "path": "/private/storefront", "kind": "git" }
   ],
   "models": [
     { "id": "opencode/openai/gpt-5.5", "label": "GPT-5.5" },

@@ -68,9 +68,15 @@ export function projectPermission(hostId: string, agentId: string, request: Requ
   const diff = request.detail?.type === 'edit' ? request.detail.unifiedDiff : undefined;
   const isQuestion = request.kind === 'question';
   const kind = isQuestion ? 'question' : command !== undefined ? 'command' : request.detail?.type === 'edit' ? 'diff' : 'other';
+  const mcpLabel = request.mcp ? `${request.mcp.server} · ${request.mcp.tool}` : undefined;
+  const rawSummary = request.title?.trim() || request.description?.trim() || mcpLabel || request.name.trim() || 'Permission requested';
+  const summary = mcpLabel && request.mcp && rawSummary !== mcpLabel
+    && !rawSummary.toLowerCase().includes(request.mcp.tool.toLowerCase())
+    ? `${mcpLabel}: ${rawSummary}`
+    : rawSummary;
   return {
     id: request.id, agentId, hostId, requestedAt, kind,
-    summary: request.title?.trim() || request.description?.trim() || request.name.trim() || 'Permission requested',
+    summary,
     command, diff,
     questions: isQuestion ? permissionQuestions(request).map((question, index) => ({
       id: `q${index + 1}`, prompt: question.question, options: question.options.map(({ label }) => label), multiple: question.multiSelect ?? false,
@@ -104,7 +110,8 @@ export function projectFeed(input: {
   }
   const active = new Map<string, string>();
   for (const { agent } of entries.values()) {
-    if (agent.archivedAt || (agent.status !== 'running' && !agent.pendingPermissions.length)) continue;
+    const waitingOnWork = (agent.waitingOn ?? 0) > 0 || agent.nextTurnPending === true;
+    if (agent.archivedAt || (agent.status !== 'running' && !agent.pendingPermissions.length && !waitingOnWork)) continue;
     const started = timestamp(agent.activeTurn?.startedAt ?? input.turns.get(agent.id)?.startedAt ?? agent.updatedAt) ?? input.now;
     for (let id: string | undefined = agent.id; id; id = parents.get(id)) {
       const previous = active.get(id);
@@ -127,7 +134,8 @@ export function projectFeed(input: {
     const read = agent.metadata?.[readKey];
     const unread = read === 'unread' || (read !== turnKey(agent) && Boolean(agent.requiresAttention || failed || turn?.outcome === 'completed'));
     const lane: Lane = archived ? 'archived' : topPermission ? 'waiting' : runningSince ? 'running' : unread ? 'review' : 'done';
-    const status = archived ? 'archived' : topPermission ? 'waitingPermission' : agent.status === 'running' ? 'running' : failed ? 'failed' :
+    const waitingOnWork = (agent.waitingOn ?? 0) > 0 || agent.nextTurnPending === true;
+    const status = archived ? 'archived' : topPermission ? 'waitingPermission' : (agent.status === 'running' || waitingOnWork) ? 'running' : failed ? 'failed' :
       turn?.outcome === 'canceled' ? 'canceled' : turn?.outcome === 'completed' || agent.attentionReason === 'finished' ? 'completed' : 'idle';
     const subtaskCounts = { running: 0, waiting: 0, failed: 0, done: 0 };
     for (const id of children.get(agent.id) ?? []) {

@@ -137,7 +137,10 @@ function enqueue(relay: Relay, key: string, send: () => Promise<boolean>) {
 
 export function createPushDispatcher(
   hostId: string,
-  options?: { telemetry?: (taskId: string) => PushTelemetry | undefined },
+  options?: {
+    telemetry?: (taskId: string) => PushTelemetry | undefined;
+    hasPendingWork?: (taskId: string) => boolean;
+  },
 ): PushDispatcher {
   const active = new Map<string, Turn>();
   const finished = new Set<string>();
@@ -210,7 +213,7 @@ export function createPushDispatcher(
         const metaParent = typeof agent.metadata?.[parentKey] === 'string' && agent.metadata[parentKey] !== agent.id
           && wireId(agent.metadata[parentKey]) ? agent.metadata[parentKey] : undefined;
         if (options?.telemetry?.(agent.id)?.isSubagentReadOnly === true || isReadOnlySubagent(agent, metaParent)) continue;
-        if (!agent.activeTurn && agent.status !== 'running' && !agent.pendingPermissions.length) continue;
+        if (!agent.activeTurn && agent.status !== 'running' && !agent.pendingPermissions.length && !(agent.waitingOn && agent.waitingOn > 0) && !agent.nextTurnPending) continue;
         const id = agent.activeTurn?.turnId ?? null;
         if (id !== null && finished.has(finishKey(agent.id, id))) continue;
         // The SDK start time and a prior bridge's hook stamp need not match. Keep only the turn ID.
@@ -237,6 +240,12 @@ export function createPushDispatcher(
     finish({ agent, turnId, outcome }: PluginHookEvents['agent.turn.after']): boolean {
       const telemetry = options?.telemetry?.(agent.id);
       if (stopped || !canPush(agent) || isSkippedSubagent(agent, telemetry)) return false;
+      if (outcome.kind === 'completed' && options?.hasPendingWork?.(agent.id)) {
+        if (turnId !== null) rememberFinish(agent.id, turnId);
+        const current = active.get(agent.id);
+        if (current) active.set(agent.id, { id: null, startedAt: current.startedAt });
+        return false;
+      }
       const turn = active.get(agent.id);
       if (turnId !== null) {
         if (finished.has(finishKey(agent.id, turnId))) return false;

@@ -1,19 +1,18 @@
 {
   "colors": [
     {
-      "idiom": "universal",
       "color": {
         "color-space": "srgb",
         "components": {
-          "red": "0x15",
-          "green": "0x7A",
-          "blue": "0x3F",
-          "alpha": "1.000"
+          "alpha": "1.000",
+          "blue": "0x47",
+          "green": "0x73",
+          "red": "0x14"
         }
-      }
+      },
+      "idiom": "universal"
     },
     {
-      "idiom": "universal",
       "appearances": [
         {
           "appearance": "luminosity",
@@ -23,12 +22,13 @@
       "color": {
         "color-space": "srgb",
         "components": {
-          "red": "0x5E",
-          "green": "0xE0",
-          "blue": "0x9B",
-          "alpha": "1.000"
+          "alpha": "1.000",
+          "blue": "0x95",
+          "green": "0xD8",
+          "red": "0x53"
         }
-      }
+      },
+      "idiom": "universal"
     }
   ],
   "info": {

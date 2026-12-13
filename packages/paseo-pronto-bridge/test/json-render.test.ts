@@ -189,7 +189,11 @@ describe('json-render projection and HTTP endpoints', () => {
         projectName: 'paseo-pronto',
         provider: 'tern/omp',
       }),
-      taskCreation: { options: async () => ({ workspaces: [], providers: [], models: [] }), create: async () => ({ taskId: 't1' }) },
+      taskCreation: {
+        options: async () => ({ projects: [], models: [] }),
+        folders: async () => ({ currentPath: '/tmp', currentIsGit: false, folders: [] }),
+        create: async () => ({ taskId: 't1' }),
+      },
       action: actionSpy,
       permission: permissionSpy,
       registerDevice: async (d) => d,

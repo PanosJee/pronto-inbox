@@ -1,10 +1,24 @@
 import Foundation
 import ProntoModels
 
+public enum TaskCreationTarget: Hashable, Sendable {
+    case project(id: String)
+    case folder(path: String)
+}
+
 public extension ProntoClient {
-    func taskCreationOptions(workspaceId: String? = nil) async throws -> TaskCreationOptions {
-        let query = workspaceId.map { [URLQueryItem(name: "workspaceId", value: $0)] } ?? []
+    func taskCreationOptions(target: TaskCreationTarget? = nil) async throws -> TaskCreationOptions {
+        let query: [URLQueryItem] = switch target {
+        case .project(let id): [URLQueryItem(name: "projectId", value: id)]
+        case .folder(let path): [URLQueryItem(name: "path", value: path)]
+        case nil: []
+        }
         return try await withTaskCreationErrors { try await get("task-creation", query: query) }
+    }
+
+    func taskCreationFolders(path: String? = nil) async throws -> TaskCreationFoldersResponse {
+        let query = path.map { [URLQueryItem(name: "path", value: $0)] } ?? []
+        return try await withTaskCreationErrors { try await get("task-creation/folders", query: query) }
     }
 
     func createTask(_ request: CreateTaskRequest) async throws -> CreateTaskResult {

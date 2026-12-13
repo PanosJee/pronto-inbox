@@ -193,3 +193,53 @@ it('flags read-only and plan-mode child subagents as isSubagentReadOnly while ke
   expect(byId.get('sub-ro')?.isSubagentReadOnly).toBe(true);
   expect(byId.get('sub-plan')?.isSubagentReadOnly).toBe(true);
 });
+
+it('keeps agents with waitingOn > 0 or nextTurnPending in running lane and blocks archiving them', async () => {
+  const { feed } = projection(
+    agent('waiting-jobs', { status: 'idle', waitingOn: 2 }),
+    agent('queued-next', { status: 'idle', nextTurnPending: true }),
+  );
+  expect(feed.lanes.running.map(({ id, status }) => [id, status])).toEqual([
+    ['queued-next', 'running'],
+    ['waiting-jobs', 'running'],
+  ]);
+  const handle = { id: 'waiting-jobs', setMetadata: vi.fn() } as unknown as AgentHandle;
+  await expect(applyAction(handle, agent('waiting-jobs', { waitingOn: 1 }), { action: 'archive' }, false, vi.fn()))
+    .rejects.toMatchObject({ code: 'task_active' });
+  await expect(applyAction(handle, agent('queued-next', { nextTurnPending: true }), { action: 'archive' }, false, vi.fn()))
+    .rejects.toMatchObject({ code: 'task_active' });
+});
+
+it('steers or queues replies on running agents instead of interrupting, and sends directly when idle', async () => {
+  const send = vi.fn(async () => {});
+  const handle = { id: 'task', send } as unknown as AgentHandle;
+  const steerable = agent('task', {
+    status: 'running',
+    capabilities: { ...agent('task').capabilities, supportsActiveTurnSteering: true },
+  });
+  const queueOnly = agent('task', {
+    status: 'running',
+    capabilities: { ...agent('task').capabilities, supportsActiveTurnSteering: false },
+  });
+  await applyAction(handle, steerable, { action: 'reply', text: 'steer now' }, false, vi.fn());
+  await applyAction(handle, queueOnly, { action: 'reply', text: 'queue next' }, false, vi.fn());
+  await applyAction(handle, agent('task', { status: 'idle' }), { action: 'reply', text: 'start fresh' }, false, vi.fn());
+  expect(send.mock.calls).toEqual([
+    ['steer now', { activeTurnBehavior: 'steer' }],
+    ['queue next', { activeTurnBehavior: 'queue' }],
+    ['start fresh'],
+  ]);
+});
+
+it('includes structured MCP server and tool identity in permission summaries', () => {
+  const mcpReq = {
+    id: 'perm-mcp',
+    provider: 'claude',
+    kind: 'tool' as const,
+    name: 'mcp__github__create_pull_request',
+    mcp: { server: 'github', tool: 'create_pull_request' },
+    title: 'Create a pull request',
+  };
+  const { feed } = projection(agent('mcp-task', { pendingPermissions: [mcpReq] }));
+  expect(feed.pendingPermissions[0]?.summary).toBe('github · create_pull_request: Create a pull request');
+});

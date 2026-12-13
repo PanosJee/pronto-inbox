@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -150,14 +150,23 @@ it('serializes device writes, merges token updates, reloads from disk and invoke
 });
 
 const taskFixture = (name: string) => readFile(new URL(`../../../contracts/fixtures/${name}.json`, import.meta.url), 'utf8');
-type Workspace = Awaited<ReturnType<Paseo['workspaces']['list']>>['entries'][number];
-type CreateOptions = Parameters<ReturnType<Paseo['workspaces']['ref']>['agents']['create']>[0];
+type Project = Awaited<ReturnType<Paseo['projects']['list']>>['projects'][number];
+type CreateWorkspaceOptions = Parameters<Paseo['workspaces']['create']>[0];
 type Catalog = Awaited<ReturnType<Paseo['providers']['waitForReady']>>['entries'];
-const release = {
-  id: 'workspace+team&blue', name: 'storefront', title: 'Release', projectDisplayName: 'Original project',
-  projectCustomName: 'Storefront', workspaceDirectory: '/private/release', projectRootPath: '/private/root',
-  metadata: { secret: 'private-workspace-metadata' }, archivingAt: null, status: 'done',
-} satisfies Partial<Workspace>;
+const storefrontProject: Project = {
+  projectId: 'proj+team&blue',
+  projectDisplayName: 'Original project',
+  projectCustomName: 'Storefront',
+  projectRootPath: '/private/storefront',
+  projectKind: 'git',
+};
+const notesProject: Project = {
+  projectId: 'proj-notes',
+  projectDisplayName: 'Notes',
+  projectCustomName: null,
+  projectRootPath: '/private/notes',
+  projectKind: 'directory',
+};
 const catalog: Catalog = [
   { provider: 'opencode', enabled: true, status: 'ready', models: [
     { provider: 'opencode', id: 'openai/gpt-5.5', label: 'GPT-5.5', metadata: { internal: 'private-model-meta' } },
@@ -169,35 +178,45 @@ const catalog: Catalog = [
   { provider: 'broken', enabled: true, status: 'error', models: [{ provider: 'broken', id: 'default', label: 'Broken' }] },
 ];
 
-function taskSDK() {
-  const list = vi.fn(async (options?: Parameters<Paseo['workspaces']['list']>[0]) => {
-    const rows = [release, { ...release, id: 'archiving', archivingAt: generatedAt },
-      { ...release, id: 'background', background: true }, { ...release, id: 'internal', internal: true },
-      { id: 'workspace-notes', name: 'Notes', workspaceDirectory: '/private/notes' }];
-    const filtered = rows.filter((row) => row.id.startsWith(options?.filter?.idPrefix ?? ''));
-    return options?.page?.cursor === 'next'
-      ? { entries: filtered.slice(1), pageInfo: { nextCursor: null } }
-      : { entries: filtered.slice(0, 1), pageInfo: { nextCursor: filtered.length > 1 ? 'next' : null } };
-  });
-  const waitForReady = vi.fn(async ({ cwd }: { cwd?: string }) => ({ entries: cwd === release.workspaceDirectory ? catalog : [] }));
-  const started = new Map<string, { fingerprint: string; id: string }>();
-  const create = vi.fn(async (options: CreateOptions) => {
+function taskSDK(extraProjects: Project[] = []) {
+  const list = vi.fn(async () => ({ projects: [storefrontProject, notesProject, ...extraProjects] }));
+  const waitForReady = vi.fn(async ({ cwd }: { cwd?: string }) => ({
+    entries: cwd === storefrontProject.projectRootPath || extraProjects.some((p) => p.projectRootPath === cwd) ? catalog : [],
+  }));
+  const started = new Map<string, { fingerprint: string; workspaceId: string; agentId: string }>();
+  const createWorkspace = vi.fn(async (options: CreateWorkspaceOptions) => {
     const key = options.idempotencyKey;
     if (!key) throw new Error('Expected SDK idempotency key');
-    const fingerprint = JSON.stringify(options);
+    const { onEvent, ...serializable } = options;
+    const fingerprint = JSON.stringify(serializable);
     const previous = started.get(key);
     if (previous) {
-      if (previous.fingerprint !== fingerprint) throw new Error('agent_request_key_conflict');
-      return { id: previous.id };
+      if (previous.fingerprint !== fingerprint) throw new Error('workspace_request_key_conflict');
+      onEvent?.({
+        kind: 'workspace', idempotencyKey: key, revision: 1, phase: 'completed',
+        workspaceId: previous.workspaceId, agentId: previous.agentId, error: null,
+      } as never);
+      return { id: previous.workspaceId };
     }
-    const id = started.size ? `task-release-review-${started.size}` : 'task-release-review';
-    started.set(key, { fingerprint, id });
-    return { id };
+    const index = started.size;
+    const workspaceId = index ? `ws-release-${index}` : 'ws-release';
+    const agentId = index ? `task-release-review-${index}` : 'task-release-review';
+    started.set(key, { fingerprint, workspaceId, agentId });
+    onEvent?.({
+      kind: 'workspace', idempotencyKey: key, revision: 1, phase: 'completed',
+      workspaceId, agentId, error: null,
+    } as never);
+    return { id: workspaceId };
   });
-  const ref = vi.fn((_workspace: Workspace) => ({ agents: { create } }));
+  const agentsList = vi.fn(async () => ({ entries: [] }));
   // Only public SDK methods used by task creation; no daemon connection in tests.
-  const sdk = { workspaces: { list, ref }, providers: { waitForReady } } as unknown as Paseo;
-  return { taskCreation: createTaskCreation(() => sdk), list, waitForReady, ref, create, started };
+  const sdk = {
+    projects: { list },
+    workspaces: { create: createWorkspace },
+    agents: { list: agentsList },
+    providers: { waitForReady },
+  } as unknown as Paseo;
+  return { taskCreation: createTaskCreation(() => sdk), list, waitForReady, createWorkspace, started };
 }
 
 function postTask(base: string, body: unknown, headers: HeadersInit = {}) {
@@ -206,24 +225,52 @@ function postTask(base: string, body: unknown, headers: HeadersInit = {}) {
   return fetch(`${base}/v1/tasks`, { method: 'POST', headers: requestHeaders, body: JSON.stringify(body) });
 }
 
-it('serves the v1 fixtures over TCP and scopes discovery to the selected registered checkout', async () => {
-  const sdk = taskSDK();
+it('serves the v1 fixtures over TCP and scopes discovery to the selected project or folder', async () => {
+  const folderRoot = await mkdtemp(join(tmpdir(), 'pronto-folders-'));
+  cleanup.push(() => rm(folderRoot, { recursive: true, force: true }));
+  await mkdir(join(folderRoot, 'storefront', '.git'), { recursive: true });
+  await mkdir(join(folderRoot, 'notes'), { recursive: true });
+  await mkdir(join(folderRoot, '.hidden'), { recursive: true });
+
+  const sdk = taskSDK([{
+    projectId: 'proj-tmp', projectDisplayName: 'Zeta Temp', projectRootPath: join(folderRoot, 'storefront'), projectKind: 'git',
+  }]);
   const { base } = await open({ taskCreation: sdk.taskCreation });
   const route = `${base}/v1/task-creation`;
   const unselected = await fetch(route);
   expect(unselected.status).toBe(200);
-  expect(await unselected.json()).toEqual(JSON.parse(await taskFixture('task-creation-workspaces')));
+  const unselectedJson = await unselected.json() as { projects: unknown[]; models: unknown[] };
+  expect(unselectedJson.projects.slice(0, 2)).toEqual(JSON.parse(await taskFixture('task-creation-projects')).projects);
+  expect(unselectedJson.models).toEqual([]);
   expect(sdk.waitForReady).not.toHaveBeenCalled();
-  const selected = await fetch(`${route}?workspaceId=${encodeURIComponent(release.id)}`);
+
+  const selected = await fetch(`${route}?projectId=${encodeURIComponent(storefrontProject.projectId)}`);
   expect(selected.status).toBe(200);
-  expect(await selected.json()).toEqual(JSON.parse(await taskFixture('task-creation-models')));
-  expect(sdk.waitForReady).toHaveBeenLastCalledWith({ cwd: release.workspaceDirectory, timeoutMs: 4000 });
-  const other = await fetch(`${route}?workspaceId=workspace-notes`);
-  expect(await other.json()).toMatchObject({ models: [] });
-  expect(sdk.waitForReady).toHaveBeenLastCalledWith({ cwd: '/private/notes', timeoutMs: 4000 });
+  const selectedJson = await selected.json() as { projects: unknown[]; models: unknown[] };
+  expect(selectedJson.models).toEqual(JSON.parse(await taskFixture('task-creation-models')).models);
+  expect(sdk.waitForReady).toHaveBeenLastCalledWith({ cwd: storefrontProject.projectRootPath, timeoutMs: 4000 });
+
+  const byFolder = await fetch(`${route}?path=${encodeURIComponent(join(folderRoot, 'storefront'))}`);
+  expect(byFolder.status).toBe(200);
+  expect(await byFolder.json()).toMatchObject({
+    folder: { name: 'storefront', path: join(folderRoot, 'storefront'), kind: 'git' },
+    models: JSON.parse(await taskFixture('task-creation-models')).models,
+  });
+
+  const folders = await fetch(`${route}/folders?path=${encodeURIComponent(folderRoot)}`);
+  expect(folders.status).toBe(200);
+  expect(await folders.json()).toEqual({
+    currentPath: folderRoot,
+    parentPath: join(folderRoot, '..').replace(/\/[^/]+\/\.\.$/, ''),
+    currentIsGit: false,
+    folders: [
+      { name: 'notes', path: join(folderRoot, 'notes'), isGit: false },
+      { name: 'storefront', path: join(folderRoot, 'storefront'), isGit: true },
+    ],
+  });
 });
 
-it('launches one agent for concurrent retries with the same UUID and rejects a conflicting reuse', async () => {
+it('creates a new workspace for concurrent retries with the same UUID and rejects a conflicting reuse', async () => {
   const sdk = taskSDK();
   const { base } = await open({ taskCreation: sdk.taskCreation });
   const request = JSON.parse(await taskFixture('create-task-request'));
@@ -236,40 +283,62 @@ it('launches one agent for concurrent retries with the same UUID and rejects a c
     expect(await response.json()).toEqual(JSON.parse(await taskFixture('create-task-result')));
   }
   expect(sdk.started.size).toBe(1);
-  expect(sdk.ref).toHaveBeenCalledWith(release);
-  expect(sdk.create).toHaveBeenCalledWith({
-    config: { provider: request.provider }, prompt: request.prompt, idempotencyKey: request.requestId,
-  });
+  expect(sdk.createWorkspace).toHaveBeenCalledWith(expect.objectContaining({
+    source: { kind: 'worktree', projectId: storefrontProject.projectId, cwd: storefrontProject.projectRootPath, action: 'branch-off' },
+    idempotencyKey: request.requestId,
+    agent: { config: { provider: request.provider }, cwd: storefrontProject.projectRootPath, prompt: request.prompt },
+  }));
   const conflict = await postTask(base, { ...request, prompt: 'Different task' });
   expect(conflict.status).toBe(409);
   expect(await conflict.json()).toMatchObject({ error: 'request_id_conflict' });
 });
 
-it('rejects unknown, archived and hidden workspaces, stale models, overrides and oversized requests', async () => {
-  const sdk = taskSDK();
+it('creates a local directory workspace from a custom folder path and rejects invalid targets or overrides', async () => {
+  const folderRoot = await mkdtemp(join(tmpdir(), 'pronto-custom-dir-'));
+  cleanup.push(() => rm(folderRoot, { recursive: true, force: true }));
+  const customDir = join(folderRoot, 'sandbox');
+  await mkdir(customDir, { recursive: true });
+
+  const sdk = taskSDK([{
+    projectId: 'proj-sandbox-models', projectDisplayName: 'Sandbox', projectRootPath: customDir, projectKind: 'directory',
+  }]);
   const { base } = await open({ taskCreation: sdk.taskCreation });
-  const request = JSON.parse(await taskFixture('create-task-request'));
+  const baseRequest = JSON.parse(await taskFixture('create-task-request'));
   const route = `${base}/v1/task-creation`;
-  for (const workspaceId of ['archived', 'archiving', 'background', 'internal', '/private/release', `${release.id.slice(0, -1)}`]) {
-    const discovered = await fetch(`${route}?workspaceId=${encodeURIComponent(workspaceId)}`);
-    expect(discovered.status).toBe(404);
-    const created = await postTask(base, { ...request, workspaceId });
-    expect(created.status).toBe(404);
+
+  for (const projectId of ['unknown-project', '/private/storefront', `${storefrontProject.projectId.slice(0, -1)}`]) {
+    expect((await fetch(`${route}?projectId=${encodeURIComponent(projectId)}`)).status).toBe(404);
+    expect((await postTask(base, { ...baseRequest, projectId })).status).toBe(404);
   }
-  expect(sdk.waitForReady).not.toHaveBeenCalled();
-  expect((await fetch(`${route}?workspaceId=one&workspaceId=two`)).status).toBe(400);
-  expect((await postTask(base, { ...request, workspaceId: 'workspace-notes' })).status).toBe(400);
-  expect((await postTask(base, { ...request, provider: 'opencode/hidden' })).status).toBe(400);
+  expect((await fetch(`${route}?path=${encodeURIComponent(join(folderRoot, 'missing'))}`)).status).toBe(404);
+  expect((await fetch(`${route}?projectId=one&path=/tmp`)).status).toBe(400);
+  expect((await fetch(`${route}?projectId=one&projectId=two`)).status).toBe(400);
+
+  // Non-git folder rejects worktree isolation and succeeds with local isolation.
+  expect((await postTask(base, {
+    path: customDir, isolation: 'worktree', provider: baseRequest.provider, prompt: baseRequest.prompt, requestId: baseRequest.requestId,
+  })).status).toBe(400);
+
+  const created = await postTask(base, {
+    path: customDir, isolation: 'local', provider: baseRequest.provider, prompt: baseRequest.prompt, requestId: baseRequest.requestId,
+  });
+  expect(created.status).toBe(201);
+  expect(sdk.createWorkspace).toHaveBeenCalledWith(expect.objectContaining({
+    source: { kind: 'directory', path: customDir, projectId: 'proj-sandbox-models' },
+  }));
+
+  expect((await postTask(base, { ...baseRequest, projectId: 'proj-notes' })).status).toBe(400);
+  expect((await postTask(base, { ...baseRequest, provider: 'opencode/hidden' })).status).toBe(400);
   sdk.waitForReady.mockResolvedValueOnce({ entries: [] });
-  const stale = await postTask(base, request);
+  const stale = await postTask(base, { ...baseRequest, requestId: '11111111-1111-4111-8111-111111111111' });
   expect(stale.status).toBe(400);
   expect(await stale.json()).toMatchObject({ error: 'invalid_model' });
-  expect((await postTask(base, { ...request, env: { injected: 'override' } })).status).toBe(400);
-  expect((await postTask(base, { ...request, prompt: ' \n ' })).status).toBe(400);
-  expect((await postTask(base, { ...request, requestId: 'not-a-uuid' })).status).toBe(400);
-  expect((await postTask(base, { ...request, requestId: `${request.requestId}\n` })).status).toBe(400);
-  expect((await postTask(base, { ...request, prompt: 'x'.repeat(65_536) })).status).toBe(413);
-  expect(sdk.create).not.toHaveBeenCalled();
+  expect((await postTask(base, { ...baseRequest, env: { injected: 'override' } })).status).toBe(400);
+  expect((await postTask(base, { ...baseRequest, path: customDir })).status).toBe(400);
+  expect((await postTask(base, { ...baseRequest, prompt: ' \n ' })).status).toBe(400);
+  expect((await postTask(base, { ...baseRequest, requestId: 'not-a-uuid' })).status).toBe(400);
+  expect((await postTask(base, { ...baseRequest, requestId: `${baseRequest.requestId}\n` })).status).toBe(400);
+  expect((await postTask(base, { ...baseRequest, prompt: 'x'.repeat(65_536) })).status).toBe(413);
 });
 
 it('guards New Task routes and returns redacted SDK failures without logging or forwarding the prompt', async () => {
@@ -278,6 +347,7 @@ it('guards New Task routes and returns redacted SDK failures without logging or 
   const request = JSON.parse(await taskFixture('create-task-request'));
   const auth = { 'Tailscale-User-Login': 'alice@example.test' };
   expect((await fetch(`${base}/v1/task-creation`)).status).toBe(403);
+  expect((await fetch(`${base}/v1/task-creation/folders`)).status).toBe(403);
   expect((await postTask(base, request, { ...auth, 'Tailscale-Funnel-Request': '?1' })).status).toBe(403);
   expect(sdk.list).not.toHaveBeenCalled();
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -291,7 +361,7 @@ it('guards New Task routes and returns redacted SDK failures without logging or 
     const created = await submit();
     expect(created.status).toBe(201);
     expect(await created.json()).toEqual(JSON.parse(await taskFixture('create-task-result')));
-    sdk.create.mockRejectedValueOnce(new Error(request.prompt));
+    sdk.createWorkspace.mockRejectedValueOnce(new Error(request.prompt));
     const response = await submit();
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: 'task_creation_failed', message: 'Paseo could not create the task.' });
@@ -311,9 +381,9 @@ it('distinguishes SDK outage from bad input when listing or creating', async () 
   const offline = Object.assign(new Error('sensitive upstream context'), { code: 'DAEMON_CONNECTION_LOST' });
   sdk.list.mockRejectedValueOnce(offline);
   sdk.waitForReady.mockRejectedValueOnce(offline);
-  sdk.create.mockRejectedValueOnce(offline);
+  sdk.createWorkspace.mockRejectedValueOnce(offline);
   const route = `${base}/v1/task-creation`;
-  for (const response of [await fetch(route), await fetch(`${route}?workspaceId=${encodeURIComponent(release.id)}`), await postTask(base, request)]) {
+  for (const response of [await fetch(route), await fetch(`${route}?projectId=${encodeURIComponent(storefrontProject.projectId)}`), await postTask(base, request)]) {
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: 'paseo_offline', message: 'Pronto cannot reach the local Paseo SDK.' });
   }

@@ -9,16 +9,21 @@ import { applyAction, createLocalStop, freshAgent, respond } from './actions.js'
 import { createDeviceStore } from './device-store.js';
 import { createDiscovery, type Host } from './discovery.js';
 import { createGitStatus } from './git.js';
-import { createBridgeHttp, HttpError } from './http.js';
+import { createBridgeHttp, HttpError, type BridgeHttp } from './http.js';
 import { createMediaRegistry } from './media.js';
 import { createProjector, parentKey, projectDetail, projectPermission, type Paseo } from './projector.js';
 import type { PushDispatcher, PushTelemetry } from './push-dispatcher.js';
-import { createTaskCreation } from './task-creation.js';
+import { createTaskCreation, listTaskCreationFolders, type TaskCreationModel, type TaskCreationProject, type TaskCreationService } from './task-creation.js';
+import { createTernAdapter, mergeFeeds, TERN_PROVIDER_PREFIX, type TernAdapter, type TernAdapterOptions } from './tern.js';
 
 type Settings = z.output<typeof bridgeSettings.schema>;
 type Composition = {
   forwardDeviceRegistration?(config: Settings, device: DeviceRegistration): Promise<void>;
-  createPushDispatcher?(hostId: string, options?: { telemetry?: (taskId: string) => PushTelemetry | undefined }): PushDispatcher;
+  createPushDispatcher?(hostId: string, options?: {
+    telemetry?: (taskId: string) => PushTelemetry | undefined;
+    hasPendingWork?: (taskId: string) => boolean;
+  }): PushDispatcher;
+  createTernAdapter?(options: TernAdapterOptions): TernAdapter;
 };
 
 export function contribute(server: PluginServerContext, composition: Composition = {}) {
@@ -26,7 +31,7 @@ export function contribute(server: PluginServerContext, composition: Composition
   const home = resolve(process.env.PASEO_HOME || join(homedir(), '.paseo'));
   const hostId = `pronto-${createHash('sha256').update(hostname()).update('\0').update(home).digest('hex')}`;
   const latestPlans = new Map<string, { completed: number; total: number; label?: string }>();
-  const projector = createProjector({ hostId, changed: (feed) => http?.publish('feed_patch', feed),
+  const projector = createProjector({ hostId, changed: () => publishFeed(),
     failed: () => console.error('Pronto: a Paseo directory observation failed.') });
   const push = composition.createPushDispatcher?.(hostId, {
     telemetry(taskId) {
@@ -48,6 +53,11 @@ export function contribute(server: PluginServerContext, composition: Composition
         planLabel: plan?.label,
       };
     },
+    hasPendingWork(taskId) {
+      if (!projector.hasFeed()) return false;
+      const entry = projector.current().entries.get(taskId)?.agent;
+      return Boolean((entry?.waitingOn ?? 0) > 0 || entry?.nextTurnPending === true);
+    },
   });
   const forwardDeviceRegistration = composition.forwardDeviceRegistration ?? push?.forwardDeviceRegistration;
   const store = createDeviceStore(join(home, 'pronto-bridge', 'devices.json'));
@@ -60,19 +70,114 @@ export function contribute(server: PluginServerContext, composition: Composition
     const version = stdout.trim();
     if (/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(version)) paseoVersion = version;
   }, () => undefined);
-  let http: ReturnType<typeof createBridgeHttp> | undefined;
+  let http: BridgeHttp | undefined;
   let discovery: ReturnType<typeof createDiscovery> | undefined;
+  let tern: TernAdapter | undefined;
   let eventId = 0;
   let pushSeeded = false;
   const unavailable = () => new HttpError(503, 'paseo_unavailable', 'Pronto has not attached to the local Paseo SDK yet.');
-  const taskCreation = createTaskCreation(() => {
+  const paseoTaskCreation = createTaskCreation(() => {
     const paseo = projector.sdk();
     if (!paseo) throw unavailable();
     return paseo;
   });
+  const taskCreation: TaskCreationService = {
+    async options(target) {
+      const paseoReady = projector.sdk() !== undefined;
+      const activeTern = tern?.isAvailable() ? tern : undefined;
+      if (!paseoReady && !activeTern) throw unavailable();
+
+      const mergeProjects = (primary: TaskCreationProject[], secondary: TaskCreationProject[]) => {
+        const byPath = new Map<string, TaskCreationProject>();
+        for (const project of primary) byPath.set(project.path, project);
+        for (const project of secondary) {
+          if (!byPath.has(project.path)) byPath.set(project.path, project);
+        }
+        return [...byPath.values()].sort(
+          (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.path.localeCompare(b.path),
+        );
+      };
+      const mergeModels = (primary: TaskCreationModel[], secondary: TaskCreationModel[]) => {
+        const seen = new Set(primary.map((m) => m.id));
+        const merged = [...primary];
+        for (const model of secondary) {
+          if (!seen.has(model.id)) {
+            seen.add(model.id);
+            merged.push(model);
+          }
+        }
+        return merged;
+      };
+
+      if (target && 'projectId' in target && activeTern?.isTernProjectId(target.projectId)) {
+        const ternResult = await activeTern.taskCreation.options(target);
+        const ternFolder = ternResult.projects.find((p) => p.id === target.projectId);
+        const paseoResult = paseoReady && ternFolder
+          ? await paseoTaskCreation.options({ path: ternFolder.path })
+          : paseoReady
+            ? await paseoTaskCreation.options()
+            : { projects: [], models: [] };
+        return {
+          projects: mergeProjects(paseoResult.projects, ternResult.projects),
+          models: mergeModels(paseoResult.models, ternResult.models),
+        };
+      }
+
+      const paseoResult = paseoReady ? await paseoTaskCreation.options(target) : { projects: [], models: [] };
+      const ternResult = activeTern
+        ? await activeTern.taskCreation.options(target && 'path' in target ? target : target ? undefined : undefined)
+        : { projects: [], models: [] };
+
+      if (target && 'projectId' in target && activeTern && paseoReady) {
+        const ternModels = (await activeTern.taskCreation.options({ path: paseoResult.projects.find((p) => p.id === target.projectId)?.path ?? '' }).catch(() => ({ models: [] }))).models;
+        return {
+          projects: mergeProjects(paseoResult.projects, ternResult.projects),
+          models: mergeModels(paseoResult.models, ternModels),
+          ...(paseoResult.folder ? { folder: paseoResult.folder } : {}),
+        };
+      }
+
+      return {
+        projects: mergeProjects(paseoResult.projects, ternResult.projects),
+        models: mergeModels(paseoResult.models, ternResult.models),
+        ...(paseoResult.folder ? { folder: paseoResult.folder } : ternResult.folder ? { folder: ternResult.folder } : {}),
+      };
+    },
+    async folders(path) {
+      if (projector.sdk() === undefined && !tern?.isAvailable()) throw unavailable();
+      return listTaskCreationFolders(path);
+    },
+    async create(request) {
+      if (request.provider.startsWith(TERN_PROVIDER_PREFIX)) {
+        if (!tern?.isAvailable()) {
+          throw new HttpError(400, 'invalid_model', 'Tern is not available on this host.');
+        }
+        if (request.projectId !== undefined && !tern.isTernProjectId(request.projectId)) {
+          const projectPath = await paseoTaskCreation.resolveProjectPath(request.projectId);
+          if (!projectPath) throw new HttpError(404, 'project_not_found', 'Project not found on this host.');
+          return tern.taskCreation.create({
+            path: projectPath,
+            provider: request.provider,
+            prompt: request.prompt,
+            requestId: request.requestId,
+          });
+        }
+        return tern.taskCreation.create(request);
+      }
+      return paseoTaskCreation.create(request);
+    },
+  };
   const feed = () => {
-    if (!projector.hasFeed()) throw unavailable();
-    return projector.current().feed;
+    const feeds = [];
+    if (projector.hasFeed()) feeds.push(projector.current().feed);
+    if (tern?.isAvailable()) feeds.push(tern.feed());
+    if (!feeds.length) throw unavailable();
+    return feeds.length === 1 ? feeds[0]! : mergeFeeds(hostId, feeds);
+  };
+  const publishFeed = () => {
+    if (!http) return;
+    try { http.publish('feed_patch', feed()); }
+    catch (error) { if (!(error instanceof HttpError) || error.status !== 503) throw error; }
   };
   const localAgent = (id: string) => {
     const paseo = projector.sdk();
@@ -152,10 +257,12 @@ export function contribute(server: PluginServerContext, composition: Composition
   ];
   async function closeHttp() {
     const old = http;
+    const oldTern = tern;
     http = undefined;
+    tern = undefined;
     discovery?.stop();
     discovery = undefined;
-    await old?.close();
+    await Promise.all([old?.close(), oldTern?.stop()]);
   }
   let pending = Promise.resolve();
   let currentRevision: string | undefined;
@@ -176,7 +283,8 @@ export function contribute(server: PluginServerContext, composition: Composition
       };
       function selfHost(): Host {
         const local = self();
-        const counts = projector.hasFeed() ? projector.current().feed.counts : undefined;
+        let counts: { waiting: number; running: number; review: number } | undefined;
+        try { counts = feed().counts; } catch { counts = undefined; }
         return { hostId, ...local, baseUrl: local.dnsName === 'localhost' ? `http://127.0.0.1:${config.bindPort}` : `https://${local.dnsName}:${config.tailscaleServePort}`,
           bridgeReachable: true, paseoVersion, waitingCount: counts?.waiting ?? 0, runningCount: counts?.running ?? 0, reviewCount: counts?.review ?? 0 };
       }
@@ -190,6 +298,11 @@ export function contribute(server: PluginServerContext, composition: Composition
         feed,
         taskCreation,
         async detail(id) {
+          if (tern?.isTernTaskId(id)) {
+            const result = await tern.detail(id);
+            if (!result) throw new HttpError(404, 'task_not_found', 'Tern pane not found on this host.');
+            return result;
+          }
           const { state, agent } = localAgent(id);
           const snapshot = state.entries.get(id)?.agent;
           const result = await projectDetail(agent, state, projector.workspace(snapshot?.workspaceId), git, media);
@@ -198,6 +311,7 @@ export function contribute(server: PluginServerContext, composition: Composition
           return result;
         },
         async media(taskId, mediaId) {
+          if (tern?.isTernTaskId(taskId)) return undefined;
           if (!media.hasTask(taskId)) {
             const { state, agent } = localAgent(taskId);
             const snapshot = state.entries.get(taskId)?.agent;
@@ -206,12 +320,19 @@ export function contribute(server: PluginServerContext, composition: Composition
           return media.readTaskMedia(taskId, mediaId);
         },
         async action(id, action) {
+          if (tern?.isTernTaskId(id)) {
+            await tern.action(id, action);
+            return;
+          }
           const { state, agent } = localAgent(id);
           const snapshot = await freshAgent(agent);
           const active = Boolean(state.nodes.get(id)?.summary.subtaskCounts.running || state.nodes.get(id)?.summary.subtaskCounts.waiting);
           await applyAction(agent, snapshot, action, active, stop);
         },
         async permission(id, response) {
+          if (tern?.isTernTaskId(response.agentId)) {
+            throw new HttpError(409, 'permission_already_resolved', 'Tern panes do not expose brokered mid-turn permissions.');
+          }
           const { agent } = localAgent(response.agentId);
           await respond(agent, await freshAgent(agent), id, response);
         },
@@ -225,6 +346,26 @@ export function contribute(server: PluginServerContext, composition: Composition
       discovery = peers;
       http = bridge;
       peers.start();
+      if (config.enableTern) {
+        const adapterFactory = composition.createTernAdapter ?? createTernAdapter;
+        const adapter = adapterFactory({
+          hostId,
+          stateFile: join(home, 'pronto-bridge', 'tern-state.json'),
+          includeShells: config.includeTernShells,
+          git,
+          run: (command, args, opts) => execCommand(command, [...args], {
+            timeout: opts?.timeout,
+            maxBuffer: opts?.maxBuffer,
+            signal: opts?.signal,
+            cwd: opts?.cwd,
+          }),
+          onChange: () => publishFeed(),
+          onTurnStarted: (event) => http?.publish('turn_started', event),
+          onTurnFinished: (event) => http?.publish('turn_finished', event),
+        });
+        tern = adapter;
+        void adapter.start().catch(() => undefined);
+      }
     }).catch(() => console.error('Pronto: could not start the loopback bridge.'));
   }
   remove.push(settings.subscribe(configure));

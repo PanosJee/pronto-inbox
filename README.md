@@ -1,4 +1,4 @@
-# Paseo Pronto
+# Pronto
 
 Native Apple triage for Paseo hosts on your tailnet. System surfaces and full on-device task snapshots take priority over the in-app inbox. See [goals.md](goals.md) and the [implementation board](PLAN.md#task-board-for-agent-pickup).
 

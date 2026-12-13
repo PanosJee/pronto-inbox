@@ -1,5 +1,5 @@
-// Paseo Pronto — Central Multiplatform Build Configuration
-// Shared across PaseoPronto, PaseoProntoWidgets-iOS, and PaseoProntoWidgets-macOS.
+// Pronto — Central Multiplatform Build Configuration
+// Shared across Pronto, ProntoWidgets-iOS, and ProntoWidgets-macOS.
 // Add an optional gitignored `LocalSigning.xcconfig` alongside this file to supply
 // an Apple Developer Team ID, custom bundle prefix, or signed APNs + App Group entitlements:
 //
@@ -14,10 +14,10 @@
 //   CODE_SIGN_STYLE[sdk=macosx*] = Automatic
 //   CODE_SIGN_IDENTITY[sdk=macosx*] = Apple Development
 //   REGISTER_APP_GROUPS = YES
-//   PRONTO_APP_IOS_ENTITLEMENTS[sdk=iphoneos*] = PaseoProntoApp/App/PaseoPronto.iOS.Signed.entitlements
-//   PRONTO_WIDGET_IOS_ENTITLEMENTS[sdk=iphoneos*] = PaseoProntoWidgets/PaseoProntoWidgets.iOS.entitlements
-//   PRONTO_APP_MACOS_ENTITLEMENTS = PaseoProntoApp/App/PaseoPronto.macOS.Signed.entitlements
-//   PRONTO_WIDGET_MACOS_ENTITLEMENTS = PaseoProntoWidgets/PaseoProntoWidgets.macOS.Signed.entitlements
+//   PRONTO_APP_IOS_ENTITLEMENTS[sdk=iphoneos*] = ProntoApp/App/Pronto.iOS.Signed.entitlements
+//   PRONTO_WIDGET_IOS_ENTITLEMENTS[sdk=iphoneos*] = ProntoWidgets/ProntoWidgets.iOS.entitlements
+//   PRONTO_APP_MACOS_ENTITLEMENTS = ProntoApp/App/Pronto.macOS.Signed.entitlements
+//   PRONTO_WIDGET_MACOS_ENTITLEMENTS = ProntoWidgets/ProntoWidgets.macOS.Signed.entitlements
 //   SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) PRONTO_APNS_SANDBOX // or PRONTO_APNS_PRODUCTION for TestFlight/Release
 
 PRONTO_BUNDLE_PREFIX = app.pronto.client
@@ -28,12 +28,12 @@ PRONTO_URL_SCHEME = pronto
 // Entitlement paths:
 // Physical iPhone defaults to Personal Team (free Apple ID — no App Group or APNs entitlement);
 // iOS Simulator keeps the unsigned App Group entitlement so simulator widgets share storage.
-PRONTO_APP_IOS_ENTITLEMENTS[sdk=iphoneos*] = PaseoProntoApp/App/PaseoPronto.iOS.PersonalTeam.entitlements
-PRONTO_APP_IOS_ENTITLEMENTS[sdk=iphonesimulator*] = PaseoProntoApp/App/PaseoPronto.iOS.entitlements
-PRONTO_APP_MACOS_ENTITLEMENTS = PaseoProntoApp/App/PaseoPronto.macOS.entitlements
-PRONTO_WIDGET_IOS_ENTITLEMENTS[sdk=iphoneos*] = PaseoProntoWidgets/PaseoProntoWidgets.iOS.PersonalTeam.entitlements
-PRONTO_WIDGET_IOS_ENTITLEMENTS[sdk=iphonesimulator*] = PaseoProntoWidgets/PaseoProntoWidgets.iOS.entitlements
-PRONTO_WIDGET_MACOS_ENTITLEMENTS = PaseoProntoWidgets/PaseoProntoWidgets.macOS.entitlements
+PRONTO_APP_IOS_ENTITLEMENTS[sdk=iphoneos*] = ProntoApp/App/Pronto.iOS.PersonalTeam.entitlements
+PRONTO_APP_IOS_ENTITLEMENTS[sdk=iphonesimulator*] = ProntoApp/App/Pronto.iOS.entitlements
+PRONTO_APP_MACOS_ENTITLEMENTS = ProntoApp/App/Pronto.macOS.entitlements
+PRONTO_WIDGET_IOS_ENTITLEMENTS[sdk=iphoneos*] = ProntoWidgets/ProntoWidgets.iOS.PersonalTeam.entitlements
+PRONTO_WIDGET_IOS_ENTITLEMENTS[sdk=iphonesimulator*] = ProntoWidgets/ProntoWidgets.iOS.entitlements
+PRONTO_WIDGET_MACOS_ENTITLEMENTS = ProntoWidgets/ProntoWidgets.macOS.entitlements
 
 // Local development signing defaults (no Apple Developer Team ID required).
 DEVELOPMENT_TEAM =

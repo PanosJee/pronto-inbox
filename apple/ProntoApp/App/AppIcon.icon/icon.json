@@ -1,0 +1,42 @@
+{
+  "fill-specializations" : [
+    {
+      "value" : { "automatic-gradient" : "srgb:0.04314,0.41961,0.45098,1.00000" }
+    },
+    {
+      "appearance" : "dark",
+      "value" : { "automatic-gradient" : "srgb:0.05490,0.09804,0.11765,1.00000" }
+    }
+  ],
+  "groups" : [
+    {
+      "name" : "Loop",
+      "layers" : [
+        {
+          "name" : "Luminous face",
+          "fill-specializations" : [
+            {
+              "appearance" : "dark",
+              "value" : { "automatic-gradient" : "srgb:0.72157,0.94510,0.92549,1.00000" }
+            }
+          ],
+          "image-name" : "Face.svg"
+        }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.0 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    },
+    {
+      "name" : "Refracted edge",
+      "layers" : [
+        {
+          "name" : "Cobalt sidewall",
+          "image-name" : "Sidewall.svg"
+        }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.30 },
+      "translucency" : { "enabled" : false, "value" : 0.5 }
+    }
+  ],
+  "supported-platforms" : { "squares" : "shared" }
+}

@@ -1,5 +1,6 @@
 {
-  "workspaceId": "workspace+team&blue",
+  "projectId": "proj+team&blue",
+  "isolation": "worktree",
   "provider": "opencode/openai/gpt-5.5",
   "prompt": "  Review the release checklist.\nKeep the existing test cases.  ",
   "requestId": "ff2064d4-8e07-4ea6-9aa4-a5ddde167503"

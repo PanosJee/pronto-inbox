@@ -5,17 +5,18 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "start:tern": "bun run server/standalone.ts"
   },
   "peerDependencies": {
-    "@getpaseo/plugin": "^0.19.1",
-    "zod": "^4.4.3"
+    "@getpaseo/plugin": "^0.21.3",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.19.1",
+    "@getpaseo/plugin": "0.21.3",
     "@types/node": "^24.0.0",
     "typescript": "~5.9.3",
     "vitest": "^4.1.0",
-    "zod": "^4.4.3"
+    "zod": "4.6.7"
   }
 }

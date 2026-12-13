@@ -407,3 +407,29 @@ it('attaches zero-PII master telemetry to cloud push events and suppresses read-
   }
   await bridge.close();
 });
+
+it('suppresses completed turn_finished push while agent has waitingOn or nextTurnPending, but still pushes failed outcomes', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(epoch));
+  const fetcher = stubWorker();
+  let pending = true;
+  const push = createPushDispatcher('host', { hasPendingWork: () => pending });
+  cleanups.push(push.stop);
+  push.configure(config);
+
+  const nonHeartbeat = () => taskEvents(fetcher).map((event) => event.eventType).filter((type) => type !== 'host_heartbeat');
+
+  push.start(start);
+  expect(push.finish(finish)).toBe(false);
+  await vi.waitFor(() => expect(nonHeartbeat()).toEqual(['turn_started']));
+
+  // Failed outcome still delivers immediately even if pending work flag is set.
+  expect(push.finish({ agent, turnId: 'turn-two', outcome: { kind: 'failed', error: { message: 'boom' } } })).toBe(true);
+  await vi.waitFor(() => expect(nonHeartbeat()).toEqual(['turn_started', 'turn_finished']));
+
+  // Once pending work clears, completed turn_finished delivers normally.
+  pending = false;
+  push.start({ agent, turnId: 'turn-three' });
+  expect(push.finish({ agent, turnId: 'turn-three', outcome: completed })).toBe(true);
+  await vi.waitFor(() => expect(nonHeartbeat()).toEqual(['turn_started', 'turn_finished', 'turn_started', 'turn_finished']));
+});

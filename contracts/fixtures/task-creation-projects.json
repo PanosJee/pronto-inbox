@@ -1,0 +1,7 @@
+{
+  "projects": [
+    { "id": "proj-notes", "name": "Notes", "path": "/private/notes", "kind": "directory" },
+    { "id": "proj+team&blue", "name": "Storefront", "path": "/private/storefront", "kind": "git" }
+  ],
+  "models": []
+}

@@ -134,21 +134,38 @@ func onlyCanonicalPermissionConflictMapsToAlreadyResolved(code: String) async th
 func taskCreationLoadsTheCanonicalOptions(selected: Bool) async throws {
     let (listener, baseURL) = try await loopbackListener()
     defer { listener.listener.cancel() }
-    let fixture = try fixtureData(selected ? "task-creation-models.json" : "task-creation-workspaces.json")
+    let fixture = try fixtureData(selected ? "task-creation-models.json" : "task-creation-projects.json")
     let expected = try ProntoJSON.decoder().decode(TaskCreationOptions.self, from: fixture)
-    let workspaceId = try #require(expected.workspaces.first?.id)
+    let projectId = try #require(expected.projects.first(where: { $0.kind == .git })?.id)
     let client = testClient(baseURL)
-    let operation = Task { try await client.taskCreationOptions(workspaceId: selected ? workspaceId : nil) }
+    let operation = Task { try await client.taskCreationOptions(target: selected ? .project(id: projectId) : nil) }
     defer { operation.cancel() }
     let connection = try await listener.accept()
     defer { connection.cancel() }
     let request = try await receiveHeaders(connection)
     let target = try #require(request.split(separator: " ").dropFirst().first)
     if selected {
-        #expect(target == "/v1/task-creation?workspaceId=workspace%2Bteam%26blue")
+        #expect(target == "/v1/task-creation?projectId=proj%2Bteam%26blue")
     } else {
         #expect(target == "/v1/task-creation")
     }
+    try await sendJSON("200 OK", body: fixture, to: connection)
+    #expect(try await operation.value == expected)
+}
+
+@Test func taskCreationLoadsCanonicalFolders() async throws {
+    let (listener, baseURL) = try await loopbackListener()
+    defer { listener.listener.cancel() }
+    let fixture = try fixtureData("task-creation-folders.json")
+    let expected = try ProntoJSON.decoder().decode(TaskCreationFoldersResponse.self, from: fixture)
+    let client = testClient(baseURL)
+    let operation = Task { try await client.taskCreationFolders(path: "/private") }
+    defer { operation.cancel() }
+    let connection = try await listener.accept()
+    defer { connection.cancel() }
+    let request = try await receiveHeaders(connection)
+    let target = try #require(request.split(separator: " ").dropFirst().first)
+    #expect(target == "/v1/task-creation/folders?path=/private")
     try await sendJSON("200 OK", body: fixture, to: connection)
     #expect(try await operation.value == expected)
 }

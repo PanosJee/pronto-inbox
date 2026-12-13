@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROJECT_PATH="${ROOT_DIR}/apple/PaseoPronto.xcodeproj"
-SCHEME="PaseoPronto"
+PROJECT_PATH="${ROOT_DIR}/apple/Pronto.xcodeproj"
+SCHEME="Pronto"
 LOCAL_SIGNING_XCCONFIG="${ROOT_DIR}/apple/LocalSigning.xcconfig"
 
 read_local_signing_value() {
@@ -24,7 +24,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/upload-testflight.sh [options]
 
-Build a Release iOS archive for PaseoPronto and (unless --archive-only is set)
+Build a Release iOS archive for Pronto and (unless --archive-only is set)
 export and upload it directly to App Store Connect / TestFlight using an
 App Store Connect API key (.p8).
 
@@ -39,7 +39,7 @@ Options:
   --apns-env <env>        production (default), sandbox, or none
   --version <semver>      Override MARKETING_VERSION
   --build-number <int>    Override CURRENT_PROJECT_VERSION
-  --archive-path <path>   Archive output path (default: .build/testflight/PaseoPronto.xcarchive)
+  --archive-path <path>   Archive output path (default: .build/testflight/Pronto.xcarchive)
   --export-path <path>    Export output path (default: .build/testflight/export)
   --derived-data <path>   DerivedData path (default: .build/testflight/DerivedData)
   --archive-only          Build and verify .xcarchive without exporting/uploading
@@ -69,7 +69,7 @@ KEY_PATH="${ASC_KEY_PATH:-}"
 APNS_ENV="production"
 MARKETING_VERSION_OVERRIDE=""
 BUILD_NUMBER_OVERRIDE=""
-ARCHIVE_PATH="${ROOT_DIR}/.build/testflight/PaseoPronto.xcarchive"
+ARCHIVE_PATH="${ROOT_DIR}/.build/testflight/Pronto.xcarchive"
 EXPORT_PATH="${ROOT_DIR}/.build/testflight/export"
 DERIVED_DATA_PATH="${ROOT_DIR}/.build/testflight/DerivedData"
 ARCHIVE_ONLY=0
@@ -238,8 +238,8 @@ else
   ARCHIVE_ARGS+=(
     "CODE_SIGN_STYLE=Automatic"
     "REGISTER_APP_GROUPS=YES"
-    "PRONTO_APP_IOS_ENTITLEMENTS=PaseoProntoApp/App/PaseoPronto.iOS.Signed.entitlements"
-    "PRONTO_WIDGET_IOS_ENTITLEMENTS=PaseoProntoWidgets/PaseoProntoWidgets.iOS.entitlements"
+    "PRONTO_APP_IOS_ENTITLEMENTS=ProntoApp/App/Pronto.iOS.Signed.entitlements"
+    "PRONTO_WIDGET_IOS_ENTITLEMENTS=ProntoWidgets/ProntoWidgets.iOS.entitlements"
     -allowProvisioningUpdates
   )
   if [[ -n "${ABS_KEY_PATH}" && -n "${KEY_ID}" && -n "${ISSUER_ID}" ]]; then
@@ -254,8 +254,8 @@ fi
 echo "==> Archiving ${SCHEME} (Release, iOS)..."
 xcodebuild "${ARCHIVE_ARGS[@]}" archive
 
-APP_PLIST="${ARCHIVE_PATH}/Products/Applications/PaseoPronto.app/Info.plist"
-WIDGET_PLIST="${ARCHIVE_PATH}/Products/Applications/PaseoPronto.app/PlugIns/PaseoProntoWidgets-iOS.appex/Info.plist"
+APP_PLIST="${ARCHIVE_PATH}/Products/Applications/Pronto.app/Info.plist"
+WIDGET_PLIST="${ARCHIVE_PATH}/Products/Applications/Pronto.app/PlugIns/ProntoWidgets-iOS.appex/Info.plist"
 
 if [[ ! -f "${APP_PLIST}" ]]; then
   echo "Expected app Info.plist missing in archive: ${APP_PLIST}" >&2

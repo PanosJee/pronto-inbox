@@ -1680,14 +1680,46 @@
       ],
       "additionalProperties": false
     },
-    "TaskCreationWorkspace": {
+    "TaskCreationProject": {
       "type": "object",
       "properties": {
         "id": { "type": "string", "pattern": "\\S" },
         "name": { "type": "string", "minLength": 1 },
-        "projectName": { "type": "string", "minLength": 1 }
+        "path": { "type": "string", "pattern": "\\S" },
+        "kind": { "type": "string", "enum": ["git", "directory"] }
       },
-      "required": ["id", "name"],
+      "required": ["id", "name", "path", "kind"],
+      "additionalProperties": false
+    },
+    "TaskCreationFolder": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "pattern": "\\S" },
+        "kind": { "type": "string", "enum": ["git", "directory"] }
+      },
+      "required": ["name", "path", "kind"],
+      "additionalProperties": false
+    },
+    "TaskCreationFolderEntry": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "pattern": "\\S" },
+        "isGit": { "type": "boolean" }
+      },
+      "required": ["name", "path", "isGit"],
+      "additionalProperties": false
+    },
+    "TaskCreationFoldersResponse": {
+      "type": "object",
+      "properties": {
+        "currentPath": { "type": "string", "pattern": "\\S" },
+        "parentPath": { "type": "string", "pattern": "\\S" },
+        "currentIsGit": { "type": "boolean" },
+        "folders": { "type": "array", "items": { "$ref": "#/$defs/TaskCreationFolderEntry" } }
+      },
+      "required": ["currentPath", "currentIsGit", "folders"],
       "additionalProperties": false
     },
     "TaskCreationModel": {
@@ -1702,22 +1734,40 @@
     "TaskCreationOptions": {
       "type": "object",
       "properties": {
-        "workspaces": { "type": "array", "items": { "$ref": "#/$defs/TaskCreationWorkspace" } },
-        "models": { "type": "array", "items": { "$ref": "#/$defs/TaskCreationModel" } }
+        "projects": { "type": "array", "items": { "$ref": "#/$defs/TaskCreationProject" } },
+        "models": { "type": "array", "items": { "$ref": "#/$defs/TaskCreationModel" } },
+        "folder": { "$ref": "#/$defs/TaskCreationFolder" }
       },
-      "required": ["workspaces", "models"],
+      "required": ["projects", "models"],
       "additionalProperties": false
     },
     "CreateTaskRequest": {
-      "type": "object",
-      "properties": {
-        "workspaceId": { "type": "string", "pattern": "\\S" },
-        "provider": { "type": "string", "pattern": "\\S" },
-        "prompt": { "type": "string", "pattern": "\\S" },
-        "requestId": { "type": "string", "maxLength": 36, "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" }
-      },
-      "required": ["workspaceId", "provider", "prompt", "requestId"],
-      "additionalProperties": false
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "projectId": { "type": "string", "pattern": "\\S" },
+            "isolation": { "type": "string", "enum": ["worktree", "local"] },
+            "provider": { "type": "string", "pattern": "\\S" },
+            "prompt": { "type": "string", "pattern": "\\S" },
+            "requestId": { "type": "string", "maxLength": 36, "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" }
+          },
+          "required": ["projectId", "provider", "prompt", "requestId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string", "pattern": "\\S" },
+            "isolation": { "type": "string", "enum": ["worktree", "local"] },
+            "provider": { "type": "string", "pattern": "\\S" },
+            "prompt": { "type": "string", "pattern": "\\S" },
+            "requestId": { "type": "string", "maxLength": 36, "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$" }
+          },
+          "required": ["path", "provider", "prompt", "requestId"],
+          "additionalProperties": false
+        }
+      ]
     },
     "CreateTaskResult": {
       "type": "object",

@@ -29,11 +29,17 @@ export const taskAction = z.discriminatedUnion('action', [
 ]);
 export type TaskAction = z.infer<typeof taskAction>;
 
-export const taskCreationWorkspaceId = z.string().regex(/\S/);
+export const taskCreationTarget = z.string().regex(/\S/);
+export const taskCreationIsolation = z.enum(['worktree', 'local']);
 export const createTaskRequest = z.strictObject({
-  workspaceId: taskCreationWorkspaceId,
+  projectId: taskCreationTarget.optional(),
+  path: taskCreationTarget.optional(),
+  isolation: taskCreationIsolation.optional(),
   provider: z.string().regex(/\S/),
   prompt: z.string().regex(/\S/),
   requestId: z.string().length(36).regex(/^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/).toLowerCase(),
-});
+}).refine(
+  (value) => (value.projectId !== undefined) !== (value.path !== undefined),
+  { message: 'Provide either projectId or path, not both.' },
+);
 export type CreateTaskRequest = z.infer<typeof createTaskRequest>;

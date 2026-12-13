@@ -13,6 +13,8 @@ nonisolated enum RelayColors {
     static let review = Color("StatusReview")
     static let danger = Color("StatusDanger")
     static let primaryButtonFill = Color("PrimaryButtonFill")
+    static let primaryButtonInk = Color("PrimaryButtonInk")
+    static let prominentActionFill = Color("ProminentActionFill")
 }
 
 nonisolated enum RelayMotion {
@@ -24,6 +26,19 @@ nonisolated enum RelayMotion {
 
     static func spring(_ animation: Animation, reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeInOut(duration: 0.16) : animation
+    }
+}
+
+/// Overrides SwiftUI List's automatic icon-column alignment inside button labels
+/// so capsule action buttons always keep tight optical spacing between icon and text.
+struct RelayButtonLabelStyle: LabelStyle {
+    var spacing: CGFloat = 6
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: spacing) {
+            configuration.icon
+            configuration.title
+        }
     }
 }
 
@@ -41,8 +56,9 @@ struct RelayPrimaryButtonStyle: ButtonStyle {
         let pressed = configuration.isPressed && isEnabled
 
         configuration.label
+            .labelStyle(RelayButtonLabelStyle(spacing: compact ? 5 : 7))
             .font((compact ? Font.footnote : Font.subheadline).weight(.semibold))
-            .foregroundStyle(isEnabled ? Color(red: 1, green: 0.992, blue: 0.976) : RelayColors.inkSecondary.opacity(0.65))
+            .foregroundStyle(isEnabled ? RelayColors.primaryButtonInk : RelayColors.inkSecondary)
             .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: minHeight)
             .background {
@@ -54,18 +70,11 @@ struct RelayPrimaryButtonStyle: ButtonStyle {
                                 .strokeBorder(RelayColors.hairline, lineWidth: 1)
                         }
                     }
-                    .shadow(
-                        color: (isEnabled && colorScheme == .light)
-                            ? RelayColors.primaryButtonFill.opacity(pressed ? 0.10 : 0.22)
-                            : .clear,
-                        radius: pressed ? 2 : 6,
-                        y: pressed ? 1 : 2
-                    )
             }
             .contentShape(Capsule())
             .frame(minHeight: 44)
             .contentShape(Rectangle())
-            .scaleEffect(pressed && !reduceMotion ? 0.965 : 1.0)
+            .scaleEffect(pressed && !reduceMotion ? 0.97 : 1.0)
             .opacity(pressed ? 0.92 : 1.0)
             .animation(
                 reduceMotion ? .easeOut(duration: 0.12) : (pressed ? RelayMotion.pressDown : RelayMotion.pressRelease),
@@ -88,11 +97,11 @@ struct RelaySecondaryButtonStyle: ButtonStyle {
         let pressed = configuration.isPressed && isEnabled
 
         let base = configuration.label
+            .labelStyle(RelayButtonLabelStyle(spacing: compact ? 5 : 7))
             .font((compact ? Font.footnote : Font.subheadline).weight(.semibold))
-            .foregroundStyle(isEnabled ? RelayColors.inkPrimary : RelayColors.inkSecondary.opacity(0.6))
+            .foregroundStyle(isEnabled ? RelayColors.inkPrimary : RelayColors.inkSecondary)
             .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: minHeight)
-
         Group {
             if !reduceTransparency {
                 base
@@ -137,8 +146,9 @@ struct RelayDestructiveButtonStyle: ButtonStyle {
         let dark = colorScheme == .dark
 
         configuration.label
+            .labelStyle(RelayButtonLabelStyle(spacing: compact ? 5 : 7))
             .font((compact ? Font.footnote : Font.subheadline).weight(.semibold))
-            .foregroundStyle(isEnabled ? RelayColors.danger : RelayColors.inkSecondary.opacity(0.6))
+            .foregroundStyle(isEnabled ? RelayColors.danger : RelayColors.inkSecondary)
             .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: minHeight)
             .background {
@@ -177,8 +187,9 @@ struct RelayQuietButtonStyle: ButtonStyle {
         let pressed = configuration.isPressed && isEnabled
 
         configuration.label
+            .labelStyle(RelayButtonLabelStyle(spacing: compact ? 5 : 7))
             .font((compact ? Font.footnote : Font.subheadline).weight(.medium))
-            .foregroundStyle(isEnabled ? RelayColors.inkPrimary : RelayColors.inkSecondary.opacity(0.6))
+            .foregroundStyle(isEnabled ? RelayColors.inkPrimary : RelayColors.inkSecondary)
             .padding(.horizontal, horizontalPadding)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: minHeight)
             .background {
@@ -204,7 +215,6 @@ struct RelayQuietButtonStyle: ButtonStyle {
 private struct RelayCardSurfaceModifier: ViewModifier {
     let cornerRadius: CGFloat
     let padding: CGFloat
-    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -218,11 +228,6 @@ private struct RelayCardSurfaceModifier: ViewModifier {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            .shadow(
-                color: colorScheme == .light ? Color.black.opacity(0.035) : .clear,
-                radius: 5,
-                y: 2
-            )
     }
 }
 

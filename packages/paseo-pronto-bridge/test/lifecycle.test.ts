@@ -7,7 +7,7 @@ import { bridgeSettings } from '../shared/settings.js';
 vi.mock('@getpaseo/plugin/server', async (importOriginal) => ({
   ...await importOriginal<typeof import('@getpaseo/plugin/server')>(),
   execCommand: async (command: string) => {
-    if (command === 'paseo') return { stdout: '0.19.1', stderr: '' };
+    if (command === 'paseo') return { stdout: '0.21.3', stderr: '' };
     if (command === 'tailscale') return { stdout: '{}', stderr: '' };
     throw new Error('Unplanned subprocess');
   },
@@ -55,7 +55,7 @@ it('starts health before SDK access, attaches on the authenticated RPC, then unb
     expect(await warm.json()).toMatchObject({ counts: { waiting: 0, running: 0, review: 0, done: 0, archived: 0 } });
     const warmCreation = await fetch(`${base}/v1/task-creation`);
     expect(warmCreation.status).toBe(200);
-    expect(await warmCreation.json()).toEqual({ workspaces: [], models: [] });
+    expect(await warmCreation.json()).toEqual({ projects: [], models: [] });
     notify?.({ status: 'ready', revision: '2', values: bridgeSettings.schema.parse({ bindPort: port, allowedTailnetLogins: [] }) });
     await vi.waitFor(async () => expect((await fetch(`${base}/v1/health`)).status).toBe(403));
   } finally {

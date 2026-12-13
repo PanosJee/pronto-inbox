@@ -12,6 +12,8 @@ export const bridgeSettings = defineSettings({
     apnsEnvironment: z.enum(['production', 'sandbox']).default('production'),
     staleAfterSeconds: z.int().positive().default(120),
     allowedTailnetLogins: z.array(z.string().trim().min(1)).optional(),
+    enableTern: z.boolean().default(true),
+    includeTernShells: z.boolean().default(false),
   }),
 });
 

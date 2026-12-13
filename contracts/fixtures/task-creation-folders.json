@@ -1,0 +1,9 @@
+{
+  "currentPath": "/private",
+  "parentPath": "/",
+  "currentIsGit": false,
+  "folders": [
+    { "name": "notes", "path": "/private/notes", "isGit": false },
+    { "name": "storefront", "path": "/private/storefront", "isGit": true }
+  ]
+}

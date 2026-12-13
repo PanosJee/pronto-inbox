@@ -57,13 +57,13 @@ nonisolated enum RelayIdentity {
             var b = Double(rgb & 255) / 255
             let luminance = relativeLuminance(r: r, g: g, b: b)
             if colorScheme == .dark && luminance < 0.25 {
-                // Lift dark hex colors toward warm lilac-white so project chips retain >= 4.5:1 contrast on #232138.
+                // Lift dark hex colors toward neutral off-white so project chips retain >= 4.5:1 contrast on #171A1F.
                 let lift = min(0.72, (0.28 - luminance) * 1.9 + 0.22)
                 r += (0.96 - r) * lift
-                g += (0.95 - g) * lift
-                b += (0.98 - b) * lift
+                g += (0.96 - g) * lift
+                b += (0.97 - b) * lift
             } else if colorScheme == .light && luminance > 0.55 {
-                // Deepen overly bright hex strings slightly on Warm Creme surfaces.
+                // Deepen overly bright hex strings slightly on light stone surfaces.
                 let deepen = min(0.55, (luminance - 0.50) * 1.3 + 0.15)
                 r *= (1 - deepen)
                 g *= (1 - deepen)
@@ -79,6 +79,7 @@ nonisolated enum RelayIdentity {
         switch key {
         case "codex": return ("terminal", palette[0])
         case "omp": return ("waveform", palette[1])
+        case "tern": return ("rectangle.split.2x1", palette[1])
         case "claude", "claude-code": return ("asterisk", palette[3])
         case "opencode": return ("chevron.left.forwardslash.chevron.right", palette[4])
         case "gemini": return ("sparkle", palette[2])

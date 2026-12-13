@@ -32,7 +32,7 @@ export async function freshAgent(agent: AgentHandle): Promise<Agent> {
 export async function applyAction(agent: AgentHandle, snapshot: Agent, action: TaskAction,
   activeDescendants: boolean, stop: (id: string) => Promise<void>) {
   if (snapshot.archivedAt && ['reply', 'stop', 'unarchive'].includes(action.action)) {
-    throw new HttpError(409, 'paseo_archived', 'This task was archived by Paseo. Paseo 0.19.1 does not expose a restore action.');
+    throw new HttpError(409, 'paseo_archived', 'This task was archived in Paseo. Restore it in Paseo before acting on it.');
   }
   switch (action.action) {
     case 'stop':
@@ -40,7 +40,8 @@ export async function applyAction(agent: AgentHandle, snapshot: Agent, action: T
       return;
     case 'archive':
       if (snapshot.archivedAt) return;
-      if (snapshot.status === 'running' || snapshot.status === 'initializing' || snapshot.pendingPermissions.length || activeDescendants) {
+      if (snapshot.status === 'running' || snapshot.status === 'initializing' || snapshot.pendingPermissions.length
+        || activeDescendants || (snapshot.waitingOn ?? 0) > 0 || snapshot.nextTurnPending === true) {
         throw new HttpError(409, 'task_active', 'A task or subtask is still running or waiting for permission.');
       }
       await agent.setMetadata({ [archiveKey]: true });
@@ -52,7 +53,12 @@ export async function applyAction(agent: AgentHandle, snapshot: Agent, action: T
     case 'keep_unread': await agent.setMetadata({ [readKey]: 'unread' }); return;
     case 'reply':
       if (snapshot.metadata?.[archiveKey] === true) throw new HttpError(409, 'pronto_archived', 'Restore the task in Pronto before replying.');
-      await agent.send(action.text);
+      if (snapshot.status === 'running') {
+        const activeTurnBehavior = snapshot.capabilities.supportsActiveTurnSteering ? 'steer' : 'queue';
+        await agent.send(action.text, { activeTurnBehavior });
+      } else {
+        await agent.send(action.text);
+      }
   }
 }
 
