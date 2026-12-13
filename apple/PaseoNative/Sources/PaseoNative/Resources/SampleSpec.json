@@ -1,0 +1,205 @@
+{
+  "elements": {
+    "approval-add-export-csv": {
+      "props": {
+        "command": "npm install papaparse",
+        "reason": "CSV serialisation for the export feature",
+        "sessionId": "add-export-csv"
+      },
+      "type": "ApprovalPrompt"
+    },
+    "card-add-export-csv": {
+      "children": [
+        "diff-add-export-csv",
+        "approval-add-export-csv"
+      ],
+      "props": {
+        "agent": "agy",
+        "branch": "agent/export",
+        "progress": "0.45",
+        "sessionId": "add-export-csv",
+        "status": "needsApproval",
+        "summary": "Wants to add a CSV library before wiring the export button",
+        "title": "add-export-csv"
+      },
+      "type": "SessionCard"
+    },
+    "card-api-rate-limit": {
+      "children": [
+        "diff-api-rate-limit"
+      ],
+      "props": {
+        "agent": "agy",
+        "branch": "agent/rate-limit",
+        "progress": "0.30",
+        "sessionId": "api-rate-limit",
+        "status": "working",
+        "summary": "Drafting token-bucket middleware and its tests",
+        "title": "api-rate-limit"
+      },
+      "type": "SessionCard"
+    },
+    "card-dark-mode-toggle": {
+      "children": [
+        "diff-dark-mode-toggle"
+      ],
+      "props": {
+        "agent": "omp",
+        "branch": "agent/dark-mode",
+        "progress": "0.55",
+        "sessionId": "dark-mode-toggle",
+        "status": "paused",
+        "summary": "Paused by you — waiting on design tokens",
+        "title": "dark-mode-toggle"
+      },
+      "type": "SessionCard"
+    },
+    "card-docs-readme": {
+      "children": [
+        "diff-docs-readme"
+      ],
+      "props": {
+        "agent": "omp",
+        "branch": "agent/docs",
+        "progress": "1.0",
+        "sessionId": "docs-readme",
+        "status": "done",
+        "summary": "Merged-ready — PR draft prepared",
+        "title": "docs-readme"
+      },
+      "type": "SessionCard"
+    },
+    "card-fix-auth-refresh": {
+      "children": [
+        "diff-fix-auth-refresh",
+        "steer-fix-auth-refresh"
+      ],
+      "props": {
+        "agent": "omp",
+        "branch": "agent/fix-auth",
+        "progress": "0.72",
+        "sessionId": "fix-auth-refresh",
+        "status": "working",
+        "summary": "Running tests — 84/96 passed",
+        "title": "fix-auth-refresh"
+      },
+      "type": "SessionCard"
+    },
+    "card-flaky-test-hunt": {
+      "children": [
+        "diff-flaky-test-hunt"
+      ],
+      "props": {
+        "agent": "agy",
+        "branch": "agent/flaky",
+        "progress": "0.80",
+        "sessionId": "flaky-test-hunt",
+        "status": "failed",
+        "summary": "Gave up after 3 attempts — test still flakes under CI load",
+        "title": "flaky-test-hunt"
+      },
+      "type": "SessionCard"
+    },
+    "dashboard": {
+      "children": [
+        "header",
+        "subheader",
+        "card-fix-auth-refresh",
+        "card-add-export-csv",
+        "card-api-rate-limit",
+        "card-dark-mode-toggle",
+        "card-docs-readme",
+        "card-flaky-test-hunt"
+      ],
+      "props": {
+        "spacing": "14"
+      },
+      "type": "VStack"
+    },
+    "diff-add-export-csv": {
+      "props": {
+        "additions": "140",
+        "deletions": "12",
+        "files": "3"
+      },
+      "type": "DiffSummary"
+    },
+    "diff-api-rate-limit": {
+      "props": {
+        "additions": "210",
+        "deletions": "5",
+        "files": "4"
+      },
+      "type": "DiffSummary"
+    },
+    "diff-dark-mode-toggle": {
+      "props": {
+        "additions": "320",
+        "deletions": "96",
+        "files": "6"
+      },
+      "type": "DiffSummary"
+    },
+    "diff-docs-readme": {
+      "props": {
+        "additions": "48",
+        "deletions": "9",
+        "files": "1"
+      },
+      "type": "DiffSummary"
+    },
+    "diff-fix-auth-refresh": {
+      "props": {
+        "additions": "61",
+        "deletions": "18",
+        "files": "2"
+      },
+      "type": "DiffSummary"
+    },
+    "diff-flaky-test-hunt": {
+      "props": {
+        "additions": "35",
+        "deletions": "41",
+        "files": "2"
+      },
+      "type": "DiffSummary"
+    },
+    "header": {
+      "props": {
+        "level": "1",
+        "text": "Agent sessions (sample data)"
+      },
+      "type": "HeadingText"
+    },
+    "steer-fix-auth-refresh": {
+      "on": {
+        "press": {
+          "action": "steer",
+          "params": {
+            "sessionId": "fix-auth-refresh"
+          }
+        }
+      },
+      "props": {
+        "label": "Steer…",
+        "variant": "secondary"
+      },
+      "type": "Button"
+    },
+    "subheader": {
+      "props": {
+        "text": {
+          "$template": "${/workingCount} working · ${/approvalCount} waiting for approval · ${/doneCount} done — ${/hostLabel}"
+        }
+      },
+      "type": "Text"
+    }
+  },
+  "root": "dashboard",
+  "state": {
+    "approvalCount": 1,
+    "doneCount": 1,
+    "hostLabel": "always-on machine · via Tailscale",
+    "workingCount": 2
+  }
+}
