@@ -1,0 +1,7 @@
+# Copy to .dev.vars for local Wrangler testing (gitignored).
+# Production values should be set via `wrangler secret put <NAME>`.
+APNS_KEY_ID=YOUR_10_CHAR_KEY_ID
+APNS_TEAM_ID=YOUR_10_CHAR_TEAM_ID
+APNS_AUTH_KEY_P8="-----BEGIN PRIVATE KEY-----\nYOUR_PKCS8_P8_KEY\n-----END PRIVATE KEY-----"
+# Optional pepper mixed into the opaque per-user Durable Object key hash
+ACCESS_SHARED_PEPPER=optional-random-pepper

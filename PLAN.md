@@ -374,7 +374,7 @@ Pure Swift 6.4 package supporting **both `.iOS(.v27)` and `.macOS(.v27)`** follo
    - `xcodebuild -project apple/PaseoPronto.xcodeproj -scheme PaseoPronto -destination 'platform=macOS' build`
    - Verify the Relay design on the merged build: one lane picker per layout, a single Add Host entry, quiet task rows with detail alongside on wider displays, and semantic primary, secondary, and destructive buttons. Check stable pending labels, Reduce Motion, contrast in light and dark, and native WidgetKit/Live Activity presentation without duplicating app chrome.
 2. **Local Paseo + Tailscale Serve Smoke Test (`omp+gpt`):**
-   - Install local plugin via `paseo plugin install /Users/panosjee/Sources/paseo-pronto/packages/paseo-pronto-bridge`, verify `paseo plugin ls` reports `running`.
+   - Install local plugin via `paseo plugin install /path/to/pronto-inbox/packages/paseo-pronto-bridge`, verify `paseo plugin ls` reports `running`.
    - Expose bridge with `tailscale serve --bg --https=6789 http://127.0.0.1:6789` and verify `/v1/health`, `/v1/hosts`, `/v1/feed`, `/v1/tasks/:id`, and `/v1/events`.
 3. **macOS Live App + iOS/iPhone Duo Simulator & Offline Fault Injection QA (`agy`):**
    - Launch native macOS app + `MenuBarExtra` against the live local bridge (`http://127.0.0.1:6789` or Tailscale URL).
@@ -400,7 +400,7 @@ Each item below is an independent, self-contained task that can be picked up in 
 - **Verified:** `contracts/verify-fixtures.test.mjs` **22/22 passed**, `packages/paseo-pronto-bridge` **49/49 passed**, `packages/apns-worker` **11/11 passed**, `apple/ProntoKit` **49/49 passed**, zero-warning `iOS`, `iOS Simulator`, and `macOS` builds.
 
 ### T13 — Enable Private Tailscale HTTPS Serve on Dev Host — `[Done]`
-- **Scope:** Tailscale Serve consent enabled (`CertDomains: ['my-macbook-air.tailda1722.ts.net']`), started `tailscale serve --bg --https=6789 http://127.0.0.1:6789` (tailnet-only proxy, zero Funnel), and verified `https://my-macbook-air.tailda1722.ts.net:6789/v1/health` returns `200 OK` (`paseoVersion: "0.19.2"`). Restrict tailnet ACL grants to your intended client devices.
+- **Scope:** Tailscale Serve consent enabled (`CertDomains: ['<host>.<tailnet>.ts.net']`), started `tailscale serve --bg --https=6789 http://127.0.0.1:6789` (tailnet-only proxy, zero Funnel), and verified `https://<host>.<tailnet>.ts.net:6789/v1/health` returns `200 OK` (`paseoVersion: "0.19.2"`). Restrict tailnet ACL grants to your intended client devices.
 
 ### T14 — Physical iPhone Sideload & Live Lock Screen Dogfood (Free Apple ID / Personal Team)
 - **Scope:** Create gitignored `apple/LocalSigning.xcconfig` with Option A (`DEVELOPMENT_TEAM` + unique `PRONTO_BUNDLE_PREFIX`), plug iPhone into Mac and run the `PaseoPronto` scheme, trust the Personal Team certificate in **iOS Settings → General → VPN & Device Management**, pair `https://<mac>.<tailnet>.ts.net:6789`, and verify Live Activities on Lock Screen & Dynamic Island, one-tap `LiveActivityIntent` **Approve / Deny** via the local Application Support fallback, `Steer ↗`, and offline recovery.
