@@ -83,6 +83,7 @@ public actor FleetSync {
                     try Task.checkCancellation()
                     await persist(feed: feed, client: client)
                     let offline = await reachability.status(for: hostId).status == .offline
+                    await reachability.record(.connected, hostId: hostId, seenAt: .now)
                     let liveness = StreamLiveness(startedAt: offline ? .now : heartbeatWindowStart)
                     await monitor(client: client, host: host, initialFeed: feed, liveness: liveness)
                     if let seen = await liveness.lastHeartbeat {
@@ -188,11 +189,15 @@ public actor FleetSync {
                             feed = replacement
                             refreshedAfterOpen = true
                             await self.persist(feed: feed, client: client)
+                            await liveness.receive()
+                            await self.reachability.record(.connected, hostId: hostId, seenAt: .now)
                         case .permissionResolved(let resolution):
                             do {
                                 try await self.store.resolvePermission(hostId: hostId, taskId: resolution.agentId,
                                                                        permissionId: resolution.permissionId)
                             } catch { self.logger.error("Failed to persist a permission resolution") }
+                            await liveness.receive()
+                            await self.reachability.record(.connected, hostId: hostId, seenAt: .now)
                         default: break // The replacement feed is the source of truth for lane membership.
                         }
                     }
