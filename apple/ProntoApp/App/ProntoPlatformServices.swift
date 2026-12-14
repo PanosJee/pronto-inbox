@@ -6,6 +6,12 @@ import ProntoModels
 extension ProntoAppServices {
     func runPlatformServices() async {
         #if os(iOS)
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PRONTO_QUIET_ALERTS"] == "1" {
+            await runActivityLifecycle()
+            return
+        }
+        #endif
         async let localNotifications: Void = ProntoLocalNotifications().run(services: self)
         async let activityLifecycle: Void = runActivityLifecycle()
         _ = await (localNotifications, activityLifecycle)

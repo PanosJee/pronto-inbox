@@ -7,6 +7,8 @@ import { createDeviceStore } from './device-store.js';
 import { createDiscovery, type Host } from './discovery.js';
 import { createGitStatus } from './git.js';
 import { createBridgeHttp, HttpError, type BridgeHttp } from './http.js';
+import { createSessionSummarizer, defaultSummaryCacheFile } from './summarizer.js';
+import { createTernCliRunner } from './summarizer-runners.js';
 import { createTernAdapter } from './tern.js';
 
 const execFileAsync = promisify(execFile);
@@ -88,6 +90,14 @@ export async function startStandaloneTernBridge(options: StandaloneOptions = {})
     };
   }
 
+  const summarizer = createSessionSummarizer({
+    enabled: process.env.PRONTO_ENABLE_AI_SUMMARY !== '0',
+    stateFile: defaultSummaryCacheFile(stateDir),
+    agentRunner: createTernCliRunner({
+      listRunningCandidates: () => tern.runningAgents(),
+    }),
+  });
+
   http = createBridgeHttp({
     port: bindPort,
     servePort: tailscaleServePort,
@@ -117,10 +127,16 @@ export async function startStandaloneTernBridge(options: StandaloneOptions = {})
       }
       return tern.feed();
     },
-    detail: async (id) => {
+    detail: async (id, opts) => {
       const result = await tern.detail(id);
       if (!result) throw new HttpError(404, 'task_not_found', 'Tern pane not found on this host.');
-      return result;
+      const sessionSummary = await summarizer.summarize(result, { mode: opts?.summaryMode ?? 'sync' });
+      return sessionSummary ? { ...result, sessionSummary } : result;
+    },
+    summary: async (id, opts) => {
+      const result = await tern.detail(id);
+      if (!result) throw new HttpError(404, 'task_not_found', 'Tern pane not found on this host.');
+      return summarizer.summarize(result, { mode: opts?.mode ?? 'sync', force: opts?.force });
     },
     taskCreation: tern.taskCreation,
     action: (id, action) => tern.action(id, action),

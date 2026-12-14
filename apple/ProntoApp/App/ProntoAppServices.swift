@@ -257,11 +257,22 @@ public final class ProntoAppServices {
     }
 
     /// Loads live task detail when reachable, falling back to `OfflineSnapshotStore` when offline.
-    public func taskDetail(host: Host, taskId: String) async throws -> TaskDetailSnapshot {
+    public func taskDetail(
+        host: Host,
+        taskId: String,
+        summary: TaskDetailSummaryMode? = nil
+    ) async throws -> TaskDetailSnapshot {
         guard let fleetSync else {
             throw ProntoServicesError.storeUnavailable(storeInitializationError ?? "Offline store unavailable.")
         }
-        return try await fleetSync.taskDetail(host: host, taskId: taskId)
+        return try await fleetSync.taskDetail(host: host, taskId: taskId, summary: summary)
+    }
+
+    public func refreshTaskSummary(host: Host, taskId: String, force: Bool = false) async throws -> TaskDetailSnapshot {
+        guard let fleetSync else {
+            throw ProntoServicesError.storeUnavailable(storeInitializationError ?? "Offline store unavailable.")
+        }
+        return try await fleetSync.refreshTaskSummary(host: host, taskId: taskId, force: force)
     }
 
     public func cachedTaskImageData(hostId: String, taskId: String, mediaId: String) -> Data? {

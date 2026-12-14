@@ -43,3 +43,22 @@ export const createTaskRequest = z.strictObject({
   { message: 'Provide either projectId or path, not both.' },
 );
 export type CreateTaskRequest = z.infer<typeof createTaskRequest>;
+
+export const sessionSummaryStatus = z.enum(['ready', 'pending', 'unavailable', 'failed']);
+export const sessionSummarySource = z.enum(['local_model', 'running_agent', 'fallback']);
+export const sessionSummary = z.strictObject({
+  status: sessionSummaryStatus,
+  headline: z.string().optional(),
+  bullets: z.array(z.string().min(1)),
+  nextStep: z.string().optional(),
+  source: sessionSummarySource.optional(),
+  provider: z.string().optional(),
+  model: z.string().optional(),
+  generatedAt: z.string().optional(),
+  fingerprint: z.string().optional(),
+  error: z.string().optional(),
+});
+export type SessionSummary = z.infer<typeof sessionSummary>;
+
+export const summaryQueryMode = z.enum(['sync', 'async', 'cached', 'none']);
+export type SummaryQueryMode = z.infer<typeof summaryQueryMode>;

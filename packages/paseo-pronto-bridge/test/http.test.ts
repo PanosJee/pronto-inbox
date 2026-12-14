@@ -388,3 +388,37 @@ it('distinguishes SDK outage from bad input when listing or creating', async () 
     expect(await response.json()).toEqual({ error: 'paseo_offline', message: 'Pronto cannot reach the local Paseo SDK.' });
   }
 });
+
+it('serves session summaries via GET/POST /v1/tasks/:id/summary and respects ?summary= query modes', async () => {
+  const detailSpy = vi.fn(async (_id: string, opts?: { summaryMode?: string }) => ({
+    id: 'task-42',
+    sessionSummary: opts?.summaryMode === 'cached'
+      ? { status: 'pending', bullets: [] }
+      : { status: 'ready', headline: 'Quick summary', bullets: ['Bullet A', 'Bullet B'] },
+  }));
+  const summarySpy = vi.fn(async (_id: string, opts?: { mode?: string; force?: boolean }) => ({
+    status: 'ready',
+    headline: opts?.force ? 'Refreshed summary' : 'Cached summary',
+    bullets: ['Bullet 1', 'Bullet 2'],
+    source: 'local_model',
+  }));
+  const { base } = await open({ detail: detailSpy, summary: summarySpy });
+
+  const cachedRes = await fetch(`${base}/v1/tasks/task-42?summary=cached`);
+  expect(cachedRes.status).toBe(200);
+  expect(await cachedRes.json()).toMatchObject({ id: 'task-42', sessionSummary: { status: 'pending', bullets: [] } });
+  expect(detailSpy).toHaveBeenLastCalledWith('task-42', { summaryMode: 'cached' });
+
+  const badQuery = await fetch(`${base}/v1/tasks/task-42?summary=bogus`);
+  expect(badQuery.status).toBe(400);
+
+  const getSummary = await fetch(`${base}/v1/tasks/task-42/summary`);
+  expect(getSummary.status).toBe(200);
+  expect(await getSummary.json()).toMatchObject({ headline: 'Cached summary', source: 'local_model' });
+  expect(summarySpy).toHaveBeenLastCalledWith('task-42', { mode: 'sync', force: false });
+
+  const postSummary = await fetch(`${base}/v1/tasks/task-42/summary`, { method: 'POST' });
+  expect(postSummary.status).toBe(200);
+  expect(await postSummary.json()).toMatchObject({ headline: 'Refreshed summary', source: 'local_model' });
+  expect(summarySpy).toHaveBeenLastCalledWith('task-42', { mode: 'sync', force: true });
+});

@@ -7,6 +7,7 @@ import { idPattern, type CreateTaskRequest, type TaskAction } from '../shared/wi
 import { HttpError } from './http.js';
 import { createOmpSessionReader, type OmpSessionProjection } from './omp-session.js';
 import type { Feed } from './projector.js';
+import type { RunningAgentCandidate, SummarizableTask } from './summarizer.js';
 import { listTaskCreationFolders, resolveFolderTarget, type TaskCreationProject, type TaskCreationService } from './task-creation.js';
 import type { TimelineEntry, WorkSummary } from './work.js';
 
@@ -137,14 +138,42 @@ type PaneTracking = {
 
 type TaskSummary = Feed['lanes']['waiting'][number];
 
+export type TernTaskDetail = SummarizableTask & TaskSummary & {
+  properties: NonNullable<SummarizableTask['properties']> & {
+    gitAhead?: number;
+    gitBehind?: number;
+    gitDirty?: boolean;
+    labels: { name: string; color?: string }[];
+  };
+  usage: {
+    contextRatio?: number;
+    inputTokens?: number;
+    cachedTokens?: number;
+    outputTokens?: number;
+    totalCostUsd?: number;
+    lastTurnDurationMs?: number;
+  };
+  activity: {
+    createdAt: string;
+    lastMessageAt?: string;
+    turnStartedAt?: string;
+    waitingSince?: string;
+    lastErrorAt?: string;
+  };
+  workSummary: WorkSummary;
+  subtasks: TaskSummary[];
+  timeline: TimelineEntry[];
+};
+
 export interface TernAdapter {
   isTernTaskId(id: string): boolean;
   isTernProjectId(id: string): boolean;
   isAvailable(): boolean;
   version(): string | undefined;
   feed(): Feed;
+  runningAgents(): RunningAgentCandidate[];
   hasTask(id: string): boolean;
-  detail(id: string): Promise<unknown>;
+  detail(id: string): Promise<TernTaskDetail | undefined>;
   action(id: string, action: TaskAction): Promise<void>;
   taskCreation: TaskCreationService;
   refresh(): Promise<boolean>;
@@ -772,6 +801,23 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
     isAvailable: () => available,
     version: () => ternVersion,
     feed: buildFeed,
+    runningAgents: () => {
+      const candidates: RunningAgentCandidate[] = [];
+      for (const entry of panes.values()) {
+        if (entry.pane.exited != null) continue;
+        const harness = detectHarness(entry.pane, entry.foregroundName);
+        if (!KNOWN_AGENTS[harness]) continue;
+        candidates.push({
+          id: makeTaskId(entry.paneId),
+          status: entry.pane.working ? 'running' : 'idle',
+          provider: harness,
+          model: entry.omp?.model,
+          cwd: entry.pane.cwd,
+          updatedAt: entry.updatedAt,
+        });
+      }
+      return candidates;
+    },
     hasTask: (id) => {
       const paneId = parsePaneId(id);
       return paneId !== undefined && panes.has(paneId);

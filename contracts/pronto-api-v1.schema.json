@@ -647,6 +647,9 @@
           "items": {
             "$ref": "#/$defs/TimelineEntry"
           }
+        },
+        "sessionSummary": {
+          "$ref": "#/$defs/SessionSummary"
         }
       },
       "required": [
@@ -936,6 +939,61 @@
         "id",
         "mediaPath",
         "mimeType"
+      ],
+      "additionalProperties": false
+    },
+    "SessionSummary": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "ready",
+            "pending",
+            "unavailable",
+            "failed"
+          ]
+        },
+        "headline": {
+          "type": "string"
+        },
+        "bullets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "nextStep": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "local_model",
+            "running_agent",
+            "fallback"
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "generatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "fingerprint": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "bullets"
       ],
       "additionalProperties": false
     },

@@ -599,6 +599,12 @@ private struct ProntoTaskInspector: View {
             }
             if let detail = state.detail {
                 Section("Copy") {
+                    if let summary = detail.sessionSummary, !summary.bullets.isEmpty {
+                        Button("AI Summary", systemImage: "sparkles") {
+                            let lines = ([summary.headline].compactMap { $0 } + summary.bullets.map { "• \($0)" }).joined(separator: "\n")
+                            prontoCopyDetailText(lines)
+                        }
+                    }
                     if let prompt = prontoDetailNonblank(detail.firstPrompt) {
                         Button("First Prompt", systemImage: "text.alignleft") { prontoCopyDetailText(prompt) }
                     }

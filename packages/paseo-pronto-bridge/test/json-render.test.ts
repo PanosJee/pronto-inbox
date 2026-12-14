@@ -155,9 +155,19 @@ describe('json-render projection and HTTP endpoints', () => {
       properties: { branch: 'main', directory: '/Users/dev/paseo-pronto', linkedPrNumber: 12 },
       usage: { contextRatio: 0.35, totalCostUsd: 0.42, inputTokens: 12000, outputTokens: 3000 },
       workSummary: { files: [{ path: 'server/json-render.ts', linesAdded: 42, linesRemoved: 7 }] },
+      sessionSummary: {
+        status: 'ready',
+        headline: 'Implemented json-render detail spec',
+        bullets: ['Added detail metrics and file breakdown', 'All bridge tests pass'],
+        source: 'local_model',
+        model: 'qwen-local',
+      },
       timeline: [{ id: 'e1', kind: 'user', text: 'Add task detail spec' }],
     });
     expect(spec.root).toBe('root');
+    expect(spec.elements['detail-summary']?.props.description).toBe('Local AI · qwen-local');
+    expect(spec.elements['detail-summary-headline']?.props.text).toBe('Implemented json-render detail spec');
+    expect(spec.elements['detail-summary-bullet-0']?.props.title).toBe('• Added detail metrics and file breakdown');
     expect(spec.elements['detail-metric-context']?.props.value).toBe('35%');
     expect(spec.elements['detail-metric-cost']?.props.value).toBe('$0.42');
     expect(spec.elements['detail-prop-branch']?.props.subtitle).toBe('main');

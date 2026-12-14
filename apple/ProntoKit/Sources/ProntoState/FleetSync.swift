@@ -115,13 +115,13 @@ public actor FleetSync {
         running.remove(hostId)
     }
 
-    public func taskDetail(host: Host, taskId: String) async throws -> TaskDetailSnapshot {
+    public func taskDetail(host: Host, taskId: String, summary: TaskDetailSummaryMode? = nil) async throws -> TaskDetailSnapshot {
         let status = await reachability.status(for: host.hostId).status
         if status != .offline && status != .tailscaleOff {
-            let detail: TaskDetail
+            var detail: TaskDetail
             let requestedAt = Date.now
             do {
-                detail = try await makeClient(host.baseUrl, hostId: host.hostId).taskDetail(taskId: taskId)
+                detail = try await makeClient(host.baseUrl, hostId: host.hostId).taskDetail(taskId: taskId, summary: summary)
                 guard detail.hostId == host.hostId, detail.id == taskId else { throw FleetSyncError.mismatchedHost }
             } catch {
                 try Task.checkCancellation()
@@ -136,11 +136,35 @@ public actor FleetSync {
                 default: throw error
                 }
             }
+            if detail.sessionSummary?.status != .ready,
+               let existing = try? await store.loadTask(hostId: host.hostId, taskId: taskId),
+               let savedSummary = existing.detail.sessionSummary,
+               savedSummary.status == .ready,
+               savedSummary.fingerprint == nil || savedSummary.fingerprint == detail.sessionSummary?.fingerprint {
+                detail.sessionSummary = savedSummary
+            }
             let cached = CachedTaskDetail(syncedAt: requestedAt, detail: detail)
             try await store.saveTask(cached)
             return TaskDetailSnapshot(detail: detail, syncedAt: cached.syncedAt, source: .live)
         }
         return try await offlineDetail(host: host, taskId: taskId)
+    }
+
+    public func refreshTaskSummary(host: Host, taskId: String, force: Bool = false) async throws -> TaskDetailSnapshot {
+        let client = makeClient(host.baseUrl, hostId: host.hostId)
+        let summary = try await client.taskSummary(taskId: taskId, refresh: force)
+        let requestedAt = Date.now
+        var detail: TaskDetail
+        if let existing = try await store.loadTask(hostId: host.hostId, taskId: taskId) {
+            detail = existing.detail
+        } else {
+            detail = try await client.taskDetail(taskId: taskId, summary: .cached)
+        }
+        guard detail.hostId == host.hostId, detail.id == taskId else { throw FleetSyncError.mismatchedHost }
+        detail.sessionSummary = summary
+        let cached = CachedTaskDetail(syncedAt: requestedAt, detail: detail)
+        try await store.saveTask(cached)
+        return TaskDetailSnapshot(detail: detail, syncedAt: cached.syncedAt, source: .live)
     }
 
     private static func isPaseoStarting(_ error: any Error) -> Bool {

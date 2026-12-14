@@ -243,3 +243,23 @@ test('push host task events accept optional telemetry and reject invalid bounds 
   });
   assert.ok(heartbeatError.includes('.model: unexpected field'), heartbeatError);
 });
+
+test('task detail accepts optional AI sessionSummary bullets and rejects invalid sources', () => {
+  const detail = json('./fixtures/task-detail.json');
+  valid('TaskDetail', {
+    ...detail,
+    sessionSummary: {
+      status: 'ready',
+      headline: 'Updated project notes',
+      bullets: ['Added new note section', 'Waiting for diff approval'],
+      nextStep: 'Approve diff in Pronto',
+      source: 'local_model',
+      provider: 'local-llama',
+      model: 'qwen-4b',
+      generatedAt: '2026-12-04T10:01:00.000Z',
+      fingerprint: 'abc123',
+    },
+  });
+  const bad = validationError(defs.SessionSummary, { status: 'ready', bullets: ['ok'], source: 'cloud' });
+  assert.ok(bad.includes('source'), bad);
+});

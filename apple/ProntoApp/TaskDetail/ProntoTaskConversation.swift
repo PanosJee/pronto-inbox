@@ -1,5 +1,6 @@
 import Foundation
 import ProntoModels
+import ProntoState
 import SwiftUI
 
 struct ProntoTaskConversation: View {
@@ -11,7 +12,14 @@ struct ProntoTaskConversation: View {
     let detail: TaskDetail
     let isInteractive: Bool
 
+    @Environment(ProntoAppServices.self) private var services
     @State private var showsEarlierUpdates = false
+    @State private var showsFullTranscript = false
+
+    private var hasReadyAiSummary: Bool {
+        guard let summary = detail.sessionSummary else { return false }
+        return summary.status == .ready && !summary.bullets.isEmpty
+    }
 
     var body: some View {
         let userEntries = visibleUserEntries
@@ -27,34 +35,17 @@ struct ProntoTaskConversation: View {
         } else {
             nil
         }
+        let hasTranscript = initialBrief != nil
+            || prontoDetailNonblank(detail.firstPrompt) != nil
+            || latestAssistant != nil
+            || prontoDetailNonblank(detail.lastReply) != nil
+            || !earlierAssistants.isEmpty
 
         VStack(alignment: .leading, spacing: 14) {
-            if let initialBrief {
-                briefCard(
-                    text: prontoDetailNonblank(initialBrief.text),
-                    at: initialBrief.at,
-                    images: initialBrief.images ?? []
-                )
-            } else if let prompt = prontoDetailNonblank(detail.firstPrompt) {
-                briefCard(text: prompt, at: nil, images: [])
-            }
-
-            if let latestAssistant {
-                assistantCard(latestAssistant, title: "Latest Output", isLatest: true)
-            } else {
-                latestOutputCard(reply: fallbackReply ?? prontoDetailNonblank(detail.lastReply), at: detail.activity.lastMessageAt)
-            }
-
-            if latestAssistant != nil, let fallbackReply {
-                latestOutputCard(reply: fallbackReply, at: detail.activity.lastMessageAt)
-            }
+            aiSummaryCard
 
             ForEach(errorEntries) { entry in
                 errorCard(entry)
-            }
-
-            if !earlierAssistants.isEmpty {
-                earlierUpdatesDisclosure(earlierAssistants)
             }
 
             if !unattachedToolImages.isEmpty {
@@ -76,7 +67,235 @@ struct ProntoTaskConversation: View {
             if !steeringComments.isEmpty || isInteractive {
                 steeringCommentsCard(steeringComments)
             }
+
+            if hasTranscript {
+                transcriptDisclosure(
+                    initialBrief: initialBrief,
+                    latestAssistant: latestAssistant,
+                    fallbackReply: fallbackReply,
+                    earlierAssistants: earlierAssistants
+                )
+            }
         }
+    }
+
+    private var aiSummaryCard: some View {
+        let summary = detail.sessionSummary
+        let canRefresh = isInteractive && context.reachability?.status == .connected
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ProntoDetailHeading(title: "AI Summary", icon: "sparkles")
+                if let badge = summarySourceLabel(summary) {
+                    Text(verbatim: badge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(RelayColors.inkSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(RelayColors.surfaceSunken, in: Capsule())
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if canRefresh {
+                    Button {
+                        state.regenerateSummary(services: services)
+                    } label: {
+                        if state.isSummarizing {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(RelayColors.inkSecondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minWidth: 32, minHeight: 32)
+                    .contentShape(Rectangle())
+                    .disabled(state.isSummarizing)
+                    .accessibilityLabel("Refresh AI summary")
+                    .accessibilityIdentifier("pronto.detail.refreshSummary")
+                }
+            }
+
+            if let summary, summary.status == .ready, !summary.bullets.isEmpty {
+                if let headline = prontoDetailNonblank(summary.headline) {
+                    Text(verbatim: headline)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(RelayColors.inkPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("pronto.detail.summaryHeadline")
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(Array(summary.bullets.enumerated()), id: \.offset) { _, bullet in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•")
+                                .font(.callout.weight(.bold))
+                                .foregroundStyle(Color.accentColor)
+                                .accessibilityHidden(true)
+                            Group {
+                                if isInteractive {
+                                    Text(verbatim: bullet).textSelection(.enabled)
+                                } else {
+                                    Text(verbatim: bullet)
+                                }
+                            }
+                            .font(.callout)
+                            .foregroundStyle(RelayColors.inkPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("pronto.detail.summaryBullets")
+
+                if let nextStep = prontoDetailNonblank(summary.nextStep) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "arrow.turn.down.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .accessibilityHidden(true)
+                        Text(verbatim: nextStep)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(RelayColors.inkPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RelayColors.surfaceSunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityIdentifier("pronto.detail.summaryNextStep")
+                }
+            } else if state.isSummarizing || summary?.status == .pending {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Summarizing session…")
+                        .font(.callout)
+                        .foregroundStyle(RelayColors.inkSecondary)
+                }
+                .padding(.vertical, 4)
+            } else if let error = prontoDetailNonblank(state.summaryError ?? summary?.error) {
+                HStack(spacing: 8) {
+                    Text(verbatim: error)
+                        .font(.footnote)
+                        .foregroundStyle(RelayColors.inkSecondary)
+                    Spacer(minLength: 4)
+                    if canRefresh {
+                        Button("Retry") {
+                            state.regenerateSummary(services: services)
+                        }
+                        .buttonStyle(RelaySecondaryButtonStyle(compact: true))
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Text("No session summary saved yet.")
+                        .font(.callout)
+                        .foregroundStyle(RelayColors.inkSecondary)
+                    Spacer(minLength: 4)
+                    if canRefresh {
+                        Button("Summarize") {
+                            state.regenerateSummary(services: services)
+                        }
+                        .buttonStyle(RelaySecondaryButtonStyle(compact: true))
+                    }
+                }
+            }
+        }
+        .prontoDetailSurface()
+        .accessibilityIdentifier("pronto.detail.aiSummary")
+    }
+
+    private func summarySourceLabel(_ summary: SessionSummary?) -> String? {
+        guard let summary, summary.status == .ready else { return nil }
+        switch summary.source {
+        case .localModel:
+            if let model = prontoDetailNonblank(summary.model) {
+                return "Local · \(shortModelName(model))"
+            }
+            return "Local AI"
+        case .runningAgent:
+            if let provider = prontoDetailNonblank(summary.provider) {
+                return "Agent · \(provider)"
+            }
+            return "Agent"
+        case .fallback:
+            return "Quick Summary"
+        case nil:
+            return nil
+        }
+    }
+
+    private func shortModelName(_ model: String) -> String {
+        let leaf = model.split(separator: "/").last.map(String.init) ?? model
+        if leaf.count <= 22 { return leaf }
+        return "\(leaf.prefix(20))…"
+    }
+
+    private func transcriptDisclosure(
+        initialBrief: TimelineEntry?,
+        latestAssistant: TimelineEntry?,
+        fallbackReply: String?,
+        earlierAssistants: [TimelineEntry]
+    ) -> some View {
+        let expanded = showsFullTranscript || (!hasReadyAiSummary && !state.isSummarizing && detail.sessionSummary == nil)
+        return VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(RelayMotion.spring(RelayMotion.snappy, reduceMotion: reduceMotion)) {
+                    showsFullTranscript.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Label("Full Prompt & Output", systemImage: "text.bubble")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(RelayColors.inkPrimary)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(RelayColors.inkSecondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("pronto.detail.fullTranscriptToggle")
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let initialBrief {
+                        briefCard(
+                            text: prontoDetailNonblank(initialBrief.text),
+                            at: initialBrief.at,
+                            images: initialBrief.images ?? []
+                        )
+                    } else if let prompt = prontoDetailNonblank(detail.firstPrompt) {
+                        briefCard(text: prompt, at: nil, images: [])
+                    }
+
+                    if let latestAssistant {
+                        assistantCard(latestAssistant, title: "Latest Output", isLatest: true)
+                    } else {
+                        latestOutputCard(
+                            reply: fallbackReply ?? prontoDetailNonblank(detail.lastReply),
+                            at: detail.activity.lastMessageAt
+                        )
+                    }
+
+                    if latestAssistant != nil, let fallbackReply {
+                        latestOutputCard(reply: fallbackReply, at: detail.activity.lastMessageAt)
+                    }
+
+                    if !earlierAssistants.isEmpty {
+                        earlierUpdatesDisclosure(earlierAssistants)
+                    }
+                }
+            }
+        }
+        .prontoDetailSurface()
     }
 
     private var visibleUserEntries: [TimelineEntry] {

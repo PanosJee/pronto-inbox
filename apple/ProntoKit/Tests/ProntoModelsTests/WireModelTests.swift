@@ -337,3 +337,31 @@ func wireDatesAcceptWholeAndFractionalSeconds(timestamp: String) throws {
     #expect(withStats.linesAdded == 248)
     #expect(withStats.linesRemoved == 61)
 }
+
+@Test func taskDetailDecodesOptionalSessionSummary() throws {
+    let decoder = ProntoJSON.decoder()
+    let baseData = try fixture("task-detail.json")
+    var object = try #require(JSONSerialization.jsonObject(with: baseData) as? [String: Any])
+    object["sessionSummary"] = [
+        "status": "ready",
+        "headline": "Notes updated and awaiting approval",
+        "bullets": ["Added updated project notes", "Waiting for diff review"],
+        "nextStep": "Approve diff",
+        "source": "local_model",
+        "provider": "local-llama",
+        "model": "qwen-4b",
+        "generatedAt": "2026-12-04T10:02:00.000Z",
+        "fingerprint": "fp-1",
+    ]
+    let encoded = try JSONSerialization.data(withJSONObject: object)
+    let detail = try decoder.decode(TaskDetail.self, from: encoded)
+    let summary = try #require(detail.sessionSummary)
+    #expect(summary.status == .ready)
+    #expect(summary.headline == "Notes updated and awaiting approval")
+    #expect(summary.bullets == ["Added updated project notes", "Waiting for diff review"])
+    #expect(summary.nextStep == "Approve diff")
+    #expect(summary.source == .localModel)
+    #expect(summary.provider == "local-llama")
+    #expect(summary.model == "qwen-4b")
+    #expect(summary.fingerprint == "fp-1")
+}

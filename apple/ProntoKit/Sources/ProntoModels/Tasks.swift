@@ -97,6 +97,53 @@ public struct PlanSummary: Codable, Equatable, Sendable {
     public let label: String?
 }
 
+public struct SessionSummary: Codable, Equatable, Sendable {
+    public enum Status: String, Codable, Sendable {
+        case ready, pending, unavailable, failed
+    }
+
+    public enum Source: String, Codable, Sendable {
+        case localModel = "local_model"
+        case runningAgent = "running_agent"
+        case fallback
+    }
+
+    public let status: Status
+    public let headline: String?
+    public let bullets: [String]
+    public let nextStep: String?
+    public let source: Source?
+    public let provider: String?
+    public let model: String?
+    public let generatedAt: Date?
+    public let fingerprint: String?
+    public let error: String?
+
+    public init(
+        status: Status,
+        headline: String? = nil,
+        bullets: [String],
+        nextStep: String? = nil,
+        source: Source? = nil,
+        provider: String? = nil,
+        model: String? = nil,
+        generatedAt: Date? = nil,
+        fingerprint: String? = nil,
+        error: String? = nil
+    ) {
+        self.status = status
+        self.headline = headline
+        self.bullets = bullets
+        self.nextStep = nextStep
+        self.source = source
+        self.provider = provider
+        self.model = model
+        self.generatedAt = generatedAt
+        self.fingerprint = fingerprint
+        self.error = error
+    }
+}
+
 public struct TaskDetail: Codable, Equatable, Identifiable, Sendable {
     public var summary: TaskSummary
     public let properties: TaskProperties
@@ -107,6 +154,7 @@ public struct TaskDetail: Codable, Equatable, Identifiable, Sendable {
     public let lastReply: String?
     public let subtasks: [TaskSummary]
     public let timeline: [TimelineEntry]
+    public var sessionSummary: SessionSummary?
 
     public var id: String { summary.id }
     public var hostId: String { summary.hostId }
@@ -114,7 +162,8 @@ public struct TaskDetail: Codable, Equatable, Identifiable, Sendable {
     public init(
         summary: TaskSummary, properties: TaskProperties, usage: Usage,
         activity: TaskActivity, workSummary: WorkSummary, firstPrompt: String? = nil,
-        lastReply: String? = nil, subtasks: [TaskSummary], timeline: [TimelineEntry]
+        lastReply: String? = nil, subtasks: [TaskSummary], timeline: [TimelineEntry],
+        sessionSummary: SessionSummary? = nil
     ) {
         self.summary = summary
         self.properties = properties
@@ -125,10 +174,11 @@ public struct TaskDetail: Codable, Equatable, Identifiable, Sendable {
         self.lastReply = lastReply
         self.subtasks = subtasks
         self.timeline = timeline
+        self.sessionSummary = sessionSummary
     }
 
     private enum CodingKeys: String, CodingKey {
-        case properties, usage, activity, workSummary, firstPrompt, lastReply, subtasks, timeline
+        case properties, usage, activity, workSummary, firstPrompt, lastReply, subtasks, timeline, sessionSummary
     }
 
     // Both keyed containers address the same object. The v1 schema has no `summary` key.
@@ -143,6 +193,7 @@ public struct TaskDetail: Codable, Equatable, Identifiable, Sendable {
         lastReply = try values.decodeIfPresent(String.self, forKey: .lastReply)
         subtasks = try values.decode([TaskSummary].self, forKey: .subtasks)
         timeline = try values.decode([TimelineEntry].self, forKey: .timeline)
+        sessionSummary = try values.decodeIfPresent(SessionSummary.self, forKey: .sessionSummary)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -156,6 +207,7 @@ public struct TaskDetail: Codable, Equatable, Identifiable, Sendable {
         try values.encodeIfPresent(lastReply, forKey: .lastReply)
         try values.encode(subtasks, forKey: .subtasks)
         try values.encode(timeline, forKey: .timeline)
+        try values.encodeIfPresent(sessionSummary, forKey: .sessionSummary)
     }
 }
 

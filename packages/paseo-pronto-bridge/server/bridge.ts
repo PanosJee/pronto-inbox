@@ -13,6 +13,8 @@ import { createBridgeHttp, HttpError, type BridgeHttp } from './http.js';
 import { createMediaRegistry } from './media.js';
 import { createProjector, parentKey, projectDetail, projectPermission, type Paseo } from './projector.js';
 import type { PushDispatcher, PushTelemetry } from './push-dispatcher.js';
+import { createSessionSummarizer, defaultSummaryCacheFile, type SummarizableTask } from './summarizer.js';
+import { createPaseoAgentRunner } from './summarizer-runners.js';
 import { createTaskCreation, listTaskCreationFolders, type TaskCreationModel, type TaskCreationProject, type TaskCreationService } from './task-creation.js';
 import { createTernAdapter, mergeFeeds, TERN_PROVIDER_PREFIX, type TernAdapter, type TernAdapterOptions } from './tern.js';
 
@@ -288,6 +290,30 @@ export function contribute(server: PluginServerContext, composition: Composition
         return { hostId, ...local, baseUrl: local.dnsName === 'localhost' ? `http://127.0.0.1:${config.bindPort}` : `https://${local.dnsName}:${config.tailscaleServePort}`,
           bridgeReachable: true, paseoVersion, waitingCount: counts?.waiting ?? 0, runningCount: counts?.running ?? 0, reviewCount: counts?.review ?? 0 };
       }
+      const summarizer = createSessionSummarizer({
+        enabled: config.enableAiSummary,
+        stateFile: defaultSummaryCacheFile(join(home, 'pronto-bridge')),
+        localUrl: config.localSummaryUrl,
+        localModel: config.localSummaryModel,
+        agentRunner: createPaseoAgentRunner({
+          home,
+          getPaseo: () => projector.sdk(),
+          getEntries: () => projector.hasFeed() ? projector.current().entries.values() : [],
+        }),
+      });
+      async function loadBaseDetail(id: string): Promise<SummarizableTask | undefined> {
+        if (tern?.isTernTaskId(id)) {
+          const result = await tern.detail(id);
+          if (!result) throw new HttpError(404, 'task_not_found', 'Tern pane not found on this host.');
+          return result;
+        }
+        const { state, agent } = localAgent(id);
+        const snapshot = state.entries.get(id)?.agent;
+        const result = await projectDetail(agent, state, projector.workspace(snapshot?.workspaceId), git, media);
+        if (result?.planSummary) latestPlans.set(id, result.planSummary);
+        else latestPlans.delete(id);
+        return result;
+      }
       const bridge = createBridgeHttp({
         port: config.bindPort, servePort: config.tailscaleServePort, hostId,
         nextEventId: () => ++eventId,
@@ -297,18 +323,16 @@ export function contribute(server: PluginServerContext, composition: Composition
         hosts: () => ({ selfHost: selfHost(), discoveredHosts: peers.snapshot().peers.filter((peer) => peer.hostId !== hostId) }),
         feed,
         taskCreation,
-        async detail(id) {
-          if (tern?.isTernTaskId(id)) {
-            const result = await tern.detail(id);
-            if (!result) throw new HttpError(404, 'task_not_found', 'Tern pane not found on this host.');
-            return result;
-          }
-          const { state, agent } = localAgent(id);
-          const snapshot = state.entries.get(id)?.agent;
-          const result = await projectDetail(agent, state, projector.workspace(snapshot?.workspaceId), git, media);
-          if (result?.planSummary) latestPlans.set(id, result.planSummary);
-          else latestPlans.delete(id);
-          return result;
+        async detail(id, opts) {
+          const result = await loadBaseDetail(id);
+          if (!result) return undefined;
+          const sessionSummary = await summarizer.summarize(result, { mode: opts?.summaryMode ?? 'sync' });
+          return sessionSummary ? { ...result, sessionSummary } : result;
+        },
+        async summary(id, opts) {
+          const result = await loadBaseDetail(id);
+          if (!result) throw new HttpError(404, 'task_not_found', 'Task not found on this host.');
+          return summarizer.summarize(result, { mode: opts?.mode ?? 'sync', force: opts?.force });
         },
         async media(taskId, mediaId) {
           if (tern?.isTernTaskId(taskId)) return undefined;

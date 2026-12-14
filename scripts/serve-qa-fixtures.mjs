@@ -30,13 +30,29 @@ const currentFeed = () => ({ ...feed, generatedAt: now() });
 function json(res, value, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(value));
 }
+const fixtureSummary = {
+  status: 'ready',
+  headline: 'Updated project notes; waiting for diff approval',
+  bullets: [
+    'Drafted updated notes in notes.txt (+2 / -1 lines).',
+    'Prepared next-step checklist and paused for edit review.',
+    'Subtask checks completed with zero errors.',
+  ],
+  nextStep: 'Approve or deny the notes.txt diff.',
+  source: 'local_model',
+  provider: 'local-llama',
+  model: 'qwen-4b',
+  generatedAt: now(),
+};
+
 const server = createServer(async (req, res) => {
-  const path = req.url;
+  const path = req.url?.split('?', 1)[0];
   if (req.method === 'GET') {
     if (path === '/v1/health') return json(res, { ...health, serverTime: now() });
     if (path === '/v1/hosts') return json(res, { ...hosts, selfHost: { ...hosts.selfHost, lastSeenAt: now() } });
     if (path === '/v1/feed') return json(res, currentFeed());
-    if (path === `/v1/tasks/${detail.id}`) return json(res, detail);
+    if (path === `/v1/tasks/${detail.id}`) return json(res, { ...detail, sessionSummary: fixtureSummary });
+    if (path === `/v1/tasks/${detail.id}/summary`) return json(res, fixtureSummary);
     if (path === '/v1/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' });
       streams.add(res);
@@ -69,6 +85,10 @@ const server = createServer(async (req, res) => {
     publish('permission_resolved', { hostId: health.hostId, agentId: detail.id, permissionId: permission.id });
     publish('feed_patch', currentFeed());
     return json(res, { ok: true });
+  }
+  if (req.method === 'POST' && path === `/v1/tasks/${detail.id}/summary`) {
+    req.resume();
+    return json(res, { ...fixtureSummary, generatedAt: now() });
   }
   if (req.method === 'POST' && path === '/v1/devices') {
     req.resume();

@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { z } from 'zod';
-import { createTaskRequest, deviceRegistration, idPattern, permissionResponse, taskAction, taskCreationTarget, type DeviceRegistration, type PermissionResponse, type TaskAction } from '../shared/wire.js';
+import { createTaskRequest, deviceRegistration, idPattern, permissionResponse, summaryQueryMode, taskAction, taskCreationTarget, type DeviceRegistration, type PermissionResponse, type SummaryQueryMode, type TaskAction } from '../shared/wire.js';
 import type { Host } from './discovery.js';
 import type { MediaPayload } from './media.js';
 import type { Feed, PendingPermission } from './projector.js';
@@ -34,7 +34,8 @@ export interface HttpOptions {
   health(): unknown;
   hosts(): unknown;
   feed(): Feed;
-  detail(id: string): Promise<unknown>;
+  detail(id: string, options?: { summaryMode?: SummaryQueryMode }): Promise<unknown>;
+  summary?(id: string, options?: { mode?: SummaryQueryMode; force?: boolean }): Promise<unknown>;
   media?(taskId: string, mediaId: string): Promise<MediaPayload | undefined>;
   taskCreation: TaskCreationService;
   action(id: string, action: TaskAction): Promise<void>;
@@ -218,7 +219,7 @@ export function createBridgeHttp(options: HttpOptions): BridgeHttp {
       if (uiTaskId && path) {
         const query = new URLSearchParams(req.url?.slice(path.length + 1));
         const readOnly = Boolean(options.readOnlyUi || query.get('readonly') === '1');
-        const detail = await options.detail(routeId(uiTaskId)) as TaskDetailLike;
+        const detail = await options.detail(routeId(uiTaskId), { summaryMode: 'sync' }) as TaskDetailLike;
         return sendJson(res, 200, projectTaskDetailToSpec(detail, { hostLabel: options.tailnetDnsName() ?? options.hostId, readOnly }));
       }
       if (path === '/v1/task-creation') {
@@ -264,10 +265,42 @@ export function createBridgeHttp(options: HttpOptions): BridgeHttp {
         res.end(payload.data);
         return;
       }
+      const summaryTaskId = /^\/v1\/tasks\/([^/]+)\/summary$/.exec(path ?? '')?.[1];
+      if (summaryTaskId && path) {
+        const query = new URLSearchParams(req.url?.slice(path.length + 1));
+        const force = query.get('refresh') === '1';
+        const id = routeId(summaryTaskId);
+        if (options.summary) return sendJson(res, 200, await options.summary(id, { mode: 'sync', force }));
+        const detail = await options.detail(id, { summaryMode: 'sync' });
+        if (detail && typeof detail === 'object' && 'sessionSummary' in detail && detail.sessionSummary !== undefined) {
+          return sendJson(res, 200, detail.sessionSummary);
+        }
+        throw new HttpError(404, 'summary_not_found', 'Session summary unavailable.');
+      }
       const task = /^\/v1\/tasks\/([^/]+)$/.exec(path ?? '')?.[1];
-      if (task) return sendJson(res, 200, await options.detail(routeId(task)));
+      if (task && path) {
+        const query = new URLSearchParams(req.url?.slice(path.length + 1));
+        const rawMode = query.get('summary');
+        let summaryMode: SummaryQueryMode | undefined;
+        if (rawMode !== null) {
+          const parsed = summaryQueryMode.safeParse(rawMode);
+          if (!parsed.success) throw new HttpError(400, 'invalid_request', 'Invalid summary query parameter.');
+          summaryMode = parsed.data;
+        }
+        return sendJson(res, 200, await options.detail(routeId(task), summaryMode ? { summaryMode } : undefined));
+      }
     } else if (req.method === 'POST') {
       if (path === '/v1/tasks') return sendJson(res, 201, await options.taskCreation.create(await readJson(req, createTaskRequest)));
+      const summaryRefreshId = /^\/v1\/tasks\/([^/]+)\/summary$/.exec(path ?? '')?.[1];
+      if (summaryRefreshId) {
+        const id = routeId(summaryRefreshId);
+        if (options.summary) return sendJson(res, 200, await options.summary(id, { mode: 'sync', force: true }));
+        const detail = await options.detail(id, { summaryMode: 'sync' });
+        if (detail && typeof detail === 'object' && 'sessionSummary' in detail && detail.sessionSummary !== undefined) {
+          return sendJson(res, 200, detail.sessionSummary);
+        }
+        throw new HttpError(404, 'summary_not_found', 'Session summary unavailable.');
+      }
       if (path === '/v1/ui/action') {
         if (options.readOnlyUi) throw new HttpError(403, 'ui_read_only', 'This json-render surface is read-only.');
         const payload = await readJson(req, uiActionRequest);
@@ -297,7 +330,7 @@ export function createBridgeHttp(options: HttpOptions): BridgeHttp {
     throw new HttpError(404, 'not_found', 'No such bridge route.');
   }
 
-  const server = createServer({ headersTimeout: 10_000, requestTimeout: 15_000 }, (req, res) => {
+  const server = createServer({ headersTimeout: 10_000, requestTimeout: 45_000 }, (req, res) => {
     void route(req, res).catch((error: unknown) => {
       if (res.destroyed || res.headersSent) { res.destroy(); return; }
       if (!req.complete) res.setHeader('Connection', 'close');

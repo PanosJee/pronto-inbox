@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ProntoClient
 import ProntoModels
 import struct ProntoModels.Host
 import ProntoState
@@ -75,10 +76,13 @@ final class ProntoTaskDetailState {
     private(set) var loadError: String?
     private(set) var isLoading = false
     private(set) var isRetrying = false
+    private(set) var isSummarizing = false
+    private(set) var summaryError: String?
     private var selection: ProntoTaskDetailSelection?
     private var loadedRevision: ProntoTaskDetailSelection.Revision?
     private var resolvedPermissionIDs: Set<String> = []
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var summaryTask: Task<Void, Never>?
     @ObservationIgnored private var refreshRequested = false
 
     init(key: ProntoTaskKey) { self.key = key }
@@ -167,7 +171,13 @@ final class ProntoTaskDetailState {
 
     func cancelLoading() {
         loadTask?.cancel()
+        summaryTask?.cancel()
         refreshRequested = false
+    }
+
+    func regenerateSummary(services: ProntoAppServices) {
+        guard let host = selection?.host, selection?.status == .connected else { return }
+        resolveSummary(host: host, services: services, force: true)
     }
 
     func retry(services: ProntoAppServices) {
@@ -221,16 +231,43 @@ final class ProntoTaskDetailState {
         guard !Task.isCancelled, input.status == .connected, selection?.status == .connected,
               let host = input.host, selection?.host?.baseUrl == host.baseUrl else { return }
         do {
-            let response = try await services.taskDetail(host: host, taskId: key.taskId)
+            let response = try await services.taskDetail(host: host, taskId: key.taskId, summary: .async)
             guard !Task.isCancelled, selection?.host?.baseUrl == host.baseUrl else { return }
             snapshot = response
             cached = nil
             snapshotRoute = host.baseUrl
             loadedRevision = input.revision
             loadError = nil
+            if response.detail.sessionSummary?.status != .ready {
+                resolveSummary(host: host, services: services, force: false)
+            } else {
+                summaryError = nil
+            }
         } catch {
             guard !Task.isCancelled else { return }
             loadError = error.localizedDescription
+        }
+    }
+
+    private func resolveSummary(host: Host, services: ProntoAppServices, force: Bool) {
+        summaryTask?.cancel()
+        isSummarizing = true
+        summaryError = nil
+        summaryTask = Task {
+            defer {
+                if !Task.isCancelled { isSummarizing = false }
+            }
+            do {
+                let updated = try await services.refreshTaskSummary(host: host, taskId: key.taskId, force: force)
+                guard !Task.isCancelled, selection?.host?.baseUrl == host.baseUrl else { return }
+                snapshot = updated
+                cached = nil
+                snapshotRoute = host.baseUrl
+                summaryError = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                summaryError = error.localizedDescription
+            }
         }
     }
 }

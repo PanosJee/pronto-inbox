@@ -236,6 +236,38 @@ func taskCreationMapsOnlyCanonicalSetupAndOfflineCodes(code: String) async throw
     #expect(received == pngHeader)
 }
 
+@Test func taskSummarySupportsGetAndPostRefresh() async throws {
+    let (listener, baseURL) = try await loopbackListener()
+    defer { listener.listener.cancel() }
+    let client = testClient(baseURL)
+
+    let getOp = Task { try await client.taskSummary(taskId: "task-1", refresh: false) }
+    defer { getOp.cancel() }
+    let conn1 = try await listener.accept()
+    defer { conn1.cancel() }
+    let req1 = try await receiveHeaders(conn1)
+    #expect(req1.hasPrefix("GET /v1/tasks/task-1/summary HTTP/1.1\r\n"))
+    let body1 = Data(#"{"status":"ready","headline":"Done","bullets":["Edited auth.ts"],"source":"local_model"}"#.utf8)
+    try await sendJSON("200 OK", body: body1, to: conn1)
+    let sum1 = try await getOp.value
+    #expect(sum1.status == .ready)
+    #expect(sum1.source == .localModel)
+    #expect(sum1.bullets == ["Edited auth.ts"])
+
+    let postOp = Task { try await client.taskSummary(taskId: "task-1", refresh: true) }
+    defer { postOp.cancel() }
+    let conn2 = try await listener.accept()
+    defer { conn2.cancel() }
+    let req2 = try await receiveHeaders(conn2)
+    #expect(req2.hasPrefix("POST /v1/tasks/task-1/summary HTTP/1.1\r\n"))
+    let body2 = Data(#"{"status":"ready","headline":"Refreshed","bullets":["Ran tests"],"source":"running_agent","provider":"omp"}"#.utf8)
+    try await sendJSON("200 OK", body: body2, to: conn2)
+    let sum2 = try await postOp.value
+    #expect(sum2.headline == "Refreshed")
+    #expect(sum2.source == .runningAgent)
+    #expect(sum2.provider == "omp")
+}
+
 private func sendJSON(_ status: String, body: Data, to connection: NWConnection) async throws {
     var response = Data("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
     response.append(body)

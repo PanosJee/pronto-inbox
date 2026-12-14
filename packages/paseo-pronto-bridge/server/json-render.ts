@@ -87,6 +87,17 @@ export interface TaskDetailLike {
   };
   firstPrompt?: string;
   lastReply?: string;
+  sessionSummary?: {
+    status: 'ready' | 'pending' | 'unavailable' | 'failed';
+    headline?: string;
+    bullets: string[];
+    nextStep?: string;
+    source?: 'local_model' | 'running_agent' | 'fallback';
+    provider?: string;
+    model?: string;
+    generatedAt?: string;
+    error?: string;
+  };
   subtasks?: FeedTask[];
   timeline?: { id: string; kind: string; at?: string; text?: string; title?: string }[];
 }
@@ -562,6 +573,42 @@ export function projectTaskDetailToSpec(
     rootChildren.push(permissionCard(elements, detail.topPermission, 0, readOnly));
   }
 
+  if (detail.sessionSummary && detail.sessionSummary.bullets.length > 0) {
+    const summaryChildren: string[] = [];
+    if (detail.sessionSummary.headline) {
+      summaryChildren.push(addElement(elements, 'detail-summary-headline', {
+        type: 'Text',
+        props: { text: detail.sessionSummary.headline, variant: 'default' },
+      }));
+    }
+    detail.sessionSummary.bullets.forEach((bullet, idx) => {
+      summaryChildren.push(addElement(elements, `detail-summary-bullet-${idx}`, {
+        type: 'ListItem',
+        props: {
+          title: `• ${bullet}`,
+          icon: 'sparkles',
+          tint: 'blue',
+        },
+      }));
+    });
+    if (detail.sessionSummary.nextStep) {
+      summaryChildren.push(addElement(elements, 'detail-summary-next', {
+        type: 'Alert',
+        props: { title: 'Next Step', message: detail.sessionSummary.nextStep, type: 'info' },
+      }));
+    }
+    const sourceLabel = detail.sessionSummary.source === 'local_model'
+      ? `Local AI${detail.sessionSummary.model ? ` · ${detail.sessionSummary.model}` : ''}`
+      : detail.sessionSummary.source === 'running_agent'
+        ? `Agent${detail.sessionSummary.provider ? ` · ${detail.sessionSummary.provider}` : ''}`
+        : 'Summary';
+    rootChildren.push(addElement(elements, 'detail-summary', {
+      type: 'Card',
+      props: { title: 'AI Summary', description: sourceLabel },
+      children: summaryChildren,
+    }));
+  }
+
   const metricIds: string[] = [];
   if (detail.usage?.contextRatio !== undefined) {
     metricIds.push(addElement(elements, 'detail-metric-context', {
@@ -642,7 +689,8 @@ export function projectTaskDetailToSpec(
     }));
   }
 
-  const timeline = (detail.timeline ?? []).filter((entry) => entry.text || entry.title).slice(-8);
+  const hasAiBullets = Boolean(detail.sessionSummary && detail.sessionSummary.bullets.length > 0);
+  const timeline = (detail.timeline ?? []).filter((entry) => entry.text || entry.title).slice(hasAiBullets ? -4 : -8);
   if (timeline.length > 0) {
     const timelineItems = timeline.map((entry, idx) => {
       const raw = (entry.text ?? entry.title ?? '').trim();

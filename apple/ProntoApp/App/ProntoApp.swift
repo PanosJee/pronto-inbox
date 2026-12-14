@@ -35,6 +35,12 @@ struct ProntoApp: App {
         WindowGroup {
             mainView.task {
                 await services.start()
+                #if DEBUG
+                if let raw = ProcessInfo.processInfo.environment["PRONTO_INITIAL_ROUTE"],
+                   let url = URL(string: raw) {
+                    services.handleOpenURL(url)
+                }
+                #endif
                 await ProntoWidgetUpdates().run(services: services)
             }
         }

@@ -91,8 +91,17 @@ public nonisolated struct ProntoClient: Sendable {
     public func hosts() async throws -> Hosts { try await get("hosts") }
     public func feed() async throws -> Feed { try await get("feed") }
 
-    public func taskDetail(taskId: String) async throws -> TaskDetail {
-        try await get("tasks", Self.identifier(taskId))
+    public func taskDetail(taskId: String, summary: TaskDetailSummaryMode? = nil) async throws -> TaskDetail {
+        let query = summary.map { [URLQueryItem(name: "summary", value: $0.rawValue)] } ?? []
+        return try await get("tasks", Self.identifier(taskId), query: query)
+    }
+
+    public func taskSummary(taskId: String, refresh: Bool = false) async throws -> SessionSummary {
+        var req = try request(["tasks", Self.identifier(taskId), "summary"], timeout: max(timeout, 35))
+        if refresh {
+            req.httpMethod = "POST"
+        }
+        return try await execute(req)
     }
 
     public func taskMedia(taskId: String, mediaId: String) async throws -> Data {
@@ -278,6 +287,10 @@ public nonisolated struct ProntoClient: Sendable {
     private static func isASCIIAlphanumeric(_ byte: UInt8) -> Bool {
         (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte)
     }
+}
+
+public nonisolated enum TaskDetailSummaryMode: String, Sendable {
+    case sync, async, cached, none
 }
 
 private nonisolated final class NoRedirects: NSObject, URLSessionTaskDelegate {

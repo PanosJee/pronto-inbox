@@ -82,9 +82,16 @@ actor DetailPrefetcher {
             activeHost = hostId
             do {
                 let requestedAt = Date.now
-                let detail = try await batch.client.taskDetail(taskId: taskId)
+                var detail = try await batch.client.taskDetail(taskId: taskId, summary: .cached)
                 try Task.checkCancellation()
                 guard detail.hostId == hostId, detail.id == taskId else { throw SnapshotStoreError.mismatchedIdentity }
+                if detail.sessionSummary?.status != .ready,
+                   let existing = try? await store.loadTask(hostId: hostId, taskId: taskId),
+                   let savedSummary = existing.detail.sessionSummary,
+                   savedSummary.status == .ready,
+                   savedSummary.fingerprint == nil || savedSummary.fingerprint == detail.sessionSummary?.fingerprint {
+                    detail.sessionSummary = savedSummary
+                }
                 try await store.saveTask(CachedTaskDetail(syncedAt: requestedAt, detail: detail))
             } catch {
                 if Task.isCancelled { attemptedAt[hostId]?[taskId] = nil }
