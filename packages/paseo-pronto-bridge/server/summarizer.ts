@@ -299,7 +299,10 @@ export function parseSummaryResponse(raw: string): ParsedSummary | undefined {
       .filter((item) => item.length > 0)
       .slice(0, 5);
     const headline = obj.headline?.trim() ? clamp(obj.headline, 110) : undefined;
-    const nextStep = obj.nextStep?.trim() ? clamp(obj.nextStep, 120) : undefined;
+    const rawNext = obj.nextStep?.trim() ?? '';
+    const nextStep = rawNext && !/^(none|n\/a|na|null|nil|-)$/i.test(rawNext)
+      ? clamp(rawNext, 120)
+      : undefined;
     if (bullets.length > 0 || headline) {
       return {
         headline,
