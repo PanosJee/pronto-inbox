@@ -14,7 +14,7 @@ export const bridgeSettings = defineSettings({
     allowedTailnetLogins: z.array(z.string().trim().min(1)).optional(),
     enableTern: z.boolean().default(true),
     includeTernShells: z.boolean().default(false),
-    enableAiSummary: z.boolean().default(true),
+    enableAiSummary: z.boolean().default(false),
     localSummaryUrl: z.url({ protocol: /^https?$/ }).optional(),
     localSummaryModel: z.string().trim().min(1).optional(),
   }),

@@ -81,7 +81,7 @@ struct ProntoTaskConversation: View {
 
     private var aiSummaryCard: some View {
         let summary = detail.sessionSummary
-        let canRefresh = isInteractive && context.reachability?.status == .connected
+        let canRefresh = isInteractive
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -211,6 +211,9 @@ struct ProntoTaskConversation: View {
         guard let summary, summary.status == .ready else { return nil }
         switch summary.source {
         case .localModel:
+            if summary.provider == "apple-fm" {
+                return "Apple Intelligence"
+            }
             if let model = prontoDetailNonblank(summary.model) {
                 return "Local · \(shortModelName(model))"
             }

@@ -31,14 +31,16 @@ public actor FleetSync {
     public nonisolated let reachability: ReachabilityMonitor
     private let session: URLSession?
     private let prefetcher: DetailPrefetcher
+    private let summarizer: OnDeviceSessionSummarizer
     private var running: Set<String> = []
     private let logger = Logger(subsystem: "app.pronto.client", category: "fleet")
 
     public init(store: OfflineSnapshotStore, reachability: ReachabilityMonitor = ReachabilityMonitor(),
-                session: URLSession? = nil) {
+                session: URLSession? = nil, summarizer: OnDeviceSessionSummarizer = OnDeviceSessionSummarizer()) {
         self.store = store
         self.reachability = reachability
         self.session = session
+        self.summarizer = summarizer
         prefetcher = DetailPrefetcher(store: store)
     }
 
@@ -115,7 +117,7 @@ public actor FleetSync {
         running.remove(hostId)
     }
 
-    public func taskDetail(host: Host, taskId: String, summary: TaskDetailSummaryMode? = nil) async throws -> TaskDetailSnapshot {
+    public func taskDetail(host: Host, taskId: String, summary: TaskDetailSummaryMode? = TaskDetailSummaryMode.none) async throws -> TaskDetailSnapshot {
         let status = await reachability.status(for: host.hostId).status
         if status != .offline && status != .tailscaleOff {
             var detail: TaskDetail
@@ -140,7 +142,8 @@ public actor FleetSync {
                let existing = try? await store.loadTask(hostId: host.hostId, taskId: taskId),
                let savedSummary = existing.detail.sessionSummary,
                savedSummary.status == .ready,
-               savedSummary.fingerprint == nil || savedSummary.fingerprint == detail.sessionSummary?.fingerprint {
+               let savedFingerprint = savedSummary.fingerprint,
+               savedFingerprint == OnDeviceSessionSummarizer.computeFingerprint(for: detail) {
                 detail.sessionSummary = savedSummary
             }
             let cached = CachedTaskDetail(syncedAt: requestedAt, detail: detail)
@@ -151,20 +154,29 @@ public actor FleetSync {
     }
 
     public func refreshTaskSummary(host: Host, taskId: String, force: Bool = false) async throws -> TaskDetailSnapshot {
-        let client = makeClient(host.baseUrl, hostId: host.hostId)
-        let summary = try await client.taskSummary(taskId: taskId, refresh: force)
-        let requestedAt = Date.now
+        let status = await reachability.status(for: host.hostId).status
         var detail: TaskDetail
+        let syncedAt: Date
+        let source: TaskDetailSnapshot.Source
         if let existing = try await store.loadTask(hostId: host.hostId, taskId: taskId) {
             detail = existing.detail
+            syncedAt = existing.syncedAt
+            source = (status != .offline && status != .tailscaleOff) ? .live : .offline
+        } else if status != .offline && status != .tailscaleOff {
+            let client = makeClient(host.baseUrl, hostId: host.hostId)
+            detail = try await client.taskDetail(taskId: taskId, summary: TaskDetailSummaryMode.none)
+            syncedAt = Date.now
+            source = .live
         } else {
-            detail = try await client.taskDetail(taskId: taskId, summary: .cached)
+            throw FleetSyncError.unavailable(host: host.hostname)
         }
         guard detail.hostId == host.hostId, detail.id == taskId else { throw FleetSyncError.mismatchedHost }
+        let summary = await summarizer.summarize(detail, force: force)
+        try Task.checkCancellation()
         detail.sessionSummary = summary
-        let cached = CachedTaskDetail(syncedAt: requestedAt, detail: detail)
+        let cached = CachedTaskDetail(syncedAt: syncedAt, detail: detail)
         try await store.saveTask(cached)
-        return TaskDetailSnapshot(detail: detail, syncedAt: cached.syncedAt, source: .live)
+        return TaskDetailSnapshot(detail: detail, syncedAt: cached.syncedAt, source: source)
     }
 
     private static func isPaseoStarting(_ error: any Error) -> Bool {

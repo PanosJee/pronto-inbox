@@ -283,3 +283,113 @@ private func detail(id: String, hostId: String) throws -> CachedTaskDetail {
     let merged = try await store.mergeDiscoveredFleet(hosts: [hosts.selfHost, iphone])
     #expect(merged.hosts.map(\.hostId) == [hosts.selfHost.hostId, verifiedOffline.hostId])
 }
+
+private actor CallCounter {
+    var digests: [String] = []
+    func record(_ digest: String) -> Int {
+        digests.append(digest)
+        return digests.count
+    }
+}
+
+@Test func onDeviceSummarizerCachesByFingerprintAndRetriesCompactDigest() async throws {
+    let expectedTask = try ProntoJSON.decoder().decode(CachedTaskDetail.self, from: fixture("cached-task"))
+    var detail = expectedTask.detail
+    detail.sessionSummary = nil
+
+    let counter = CallCounter()
+    let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
+    let summarizer = OnDeviceSessionSummarizer(
+        backend: { digest, _ in
+            let attempt = await counter.record(digest)
+            if attempt == 1 {
+                return .contextWindowExceeded
+            }
+            return .generated(.init(
+                headline: "  Refactored cache layer  ",
+                bullets: ["Updated snapshot store", "Updated snapshot store", "Added retry path"],
+                nextStep: "none"
+            ))
+        },
+        now: { fixedDate }
+    )
+
+    let first = await summarizer.summarize(detail)
+    #expect(first.status == .ready)
+    #expect(first.source == .localModel)
+    #expect(first.provider == "apple-fm")
+    #expect(first.model == "Apple Intelligence")
+    #expect(first.headline == "Refactored cache layer")
+    #expect(first.bullets == ["Updated snapshot store", "Added retry path"])
+    #expect(first.nextStep == nil)
+    #expect(first.generatedAt == fixedDate)
+    #expect(first.fingerprint == OnDeviceSessionSummarizer.computeFingerprint(for: detail))
+    let digestsAfterFirst = await counter.digests
+    #expect(digestsAfterFirst.count == 2)
+    #expect(digestsAfterFirst[1].count <= 2000)
+
+    detail.sessionSummary = first
+    let cached = await summarizer.summarize(detail)
+    #expect(cached == first)
+    #expect(await counter.digests.count == 2)
+
+    let forced = await summarizer.summarize(detail, force: true)
+    #expect(forced == first)
+    #expect(await counter.digests.count == 3)
+}
+
+@Test func onDeviceSummarizerFallsBackDeterministicallyWhenModelUnavailable() async throws {
+    let expectedTask = try ProntoJSON.decoder().decode(CachedTaskDetail.self, from: fixture("cached-task"))
+    var detail = expectedTask.detail
+    detail.sessionSummary = nil
+
+    let summarizer = OnDeviceSessionSummarizer(backend: { _, _ in
+        .unavailable("Apple Intelligence is unavailable.")
+    })
+
+    let summary = await summarizer.summarize(detail)
+    #expect(summary.status == .ready)
+    #expect(summary.source == .fallback)
+    #expect(!summary.bullets.isEmpty)
+    #expect(summary.headline != nil)
+    #expect(summary.fingerprint == OnDeviceSessionSummarizer.computeFingerprint(for: detail))
+    #expect(summary.error == "Apple Intelligence is unavailable.")
+}
+
+@Test func fleetSyncSummarizesOfflineCachedTaskLocallyWithoutServer() async throws {
+    let root = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try OfflineSnapshotStore(directory: root)
+    let expectedFleet = try ProntoJSON.decoder().decode(CachedFleetSnapshot.self, from: fixture("cached-fleet"))
+    var cachedTask = try ProntoJSON.decoder().decode(CachedTaskDetail.self, from: fixture("cached-task"))
+    var detail = cachedTask.detail
+    detail.sessionSummary = nil
+    cachedTask = CachedTaskDetail(syncedAt: cachedTask.syncedAt, detail: detail)
+    try await store.saveTask(cachedTask)
+
+    let host = try #require(expectedFleet.hosts.first(where: { $0.hostId == detail.hostId }))
+    let monitor = ReachabilityMonitor()
+    await monitor.record(.offline, hostId: host.hostId)
+    let fixedDate = Date(timeIntervalSince1970: 1_750_000_000)
+    let summarizer = OnDeviceSessionSummarizer(
+        backend: { _, _ in
+            .generated(.init(
+                headline: "Offline on-device summary",
+                bullets: ["Summarized directly from cached task detail"],
+                nextStep: "Approve pending command"
+            ))
+        },
+        now: { fixedDate }
+    )
+
+    let sync = FleetSync(store: store, reachability: monitor, summarizer: summarizer)
+    let updated = try await sync.refreshTaskSummary(host: host, taskId: detail.id)
+    #expect(updated.source == .offline)
+    #expect(updated.syncedAt == cachedTask.syncedAt)
+    #expect(updated.detail.sessionSummary?.headline == "Offline on-device summary")
+    #expect(updated.detail.sessionSummary?.provider == "apple-fm")
+    #expect(updated.detail.sessionSummary?.nextStep == "Approve pending command")
+
+    let persisted = try #require(await store.loadTask(hostId: host.hostId, taskId: detail.id))
+    #expect(persisted.detail.sessionSummary == updated.detail.sessionSummary)
+}

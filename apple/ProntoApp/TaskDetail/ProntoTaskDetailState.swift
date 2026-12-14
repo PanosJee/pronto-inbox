@@ -176,7 +176,7 @@ final class ProntoTaskDetailState {
     }
 
     func regenerateSummary(services: ProntoAppServices) {
-        guard let host = selection?.host, selection?.status == .connected else { return }
+        guard let host = selection?.host, detail != nil else { return }
         resolveSummary(host: host, services: services, force: true)
     }
 
@@ -228,10 +228,16 @@ final class ProntoTaskDetailState {
                 if !Task.isCancelled, detail == nil { loadError = "The offline snapshot could not be read." }
             }
         }
-        guard !Task.isCancelled, input.status == .connected, selection?.status == .connected,
+        if input.status != .connected {
+            if let host = input.host, let saved = cached, saved.detail.sessionSummary?.status != .ready {
+                resolveSummary(host: host, services: services, force: false)
+            }
+            return
+        }
+        guard !Task.isCancelled, selection?.status == .connected,
               let host = input.host, selection?.host?.baseUrl == host.baseUrl else { return }
         do {
-            let response = try await services.taskDetail(host: host, taskId: key.taskId, summary: .async)
+            let response = try await services.taskDetail(host: host, taskId: key.taskId, summary: TaskDetailSummaryMode.none)
             guard !Task.isCancelled, selection?.host?.baseUrl == host.baseUrl else { return }
             snapshot = response
             cached = nil
@@ -259,7 +265,7 @@ final class ProntoTaskDetailState {
             }
             do {
                 let updated = try await services.refreshTaskSummary(host: host, taskId: key.taskId, force: force)
-                guard !Task.isCancelled, selection?.host?.baseUrl == host.baseUrl else { return }
+                guard !Task.isCancelled, selection?.host?.hostId == host.hostId else { return }
                 snapshot = updated
                 cached = nil
                 snapshotRoute = host.baseUrl
