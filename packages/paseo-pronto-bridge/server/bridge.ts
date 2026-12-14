@@ -326,7 +326,7 @@ export function contribute(server: PluginServerContext, composition: Composition
         async detail(id, opts) {
           const result = await loadBaseDetail(id);
           if (!result) return undefined;
-          const sessionSummary = await summarizer.summarize(result, { mode: opts?.summaryMode ?? 'sync' });
+          const sessionSummary = await summarizer.summarize(result, { mode: opts?.summaryMode ?? 'async' });
           return sessionSummary ? { ...result, sessionSummary } : result;
         },
         async summary(id, opts) {

@@ -130,7 +130,7 @@ export async function startStandaloneTernBridge(options: StandaloneOptions = {})
     detail: async (id, opts) => {
       const result = await tern.detail(id);
       if (!result) throw new HttpError(404, 'task_not_found', 'Tern pane not found on this host.');
-      const sessionSummary = await summarizer.summarize(result, { mode: opts?.summaryMode ?? 'sync' });
+      const sessionSummary = await summarizer.summarize(result, { mode: opts?.summaryMode ?? 'async' });
       return sessionSummary ? { ...result, sessionSummary } : result;
     },
     summary: async (id, opts) => {
