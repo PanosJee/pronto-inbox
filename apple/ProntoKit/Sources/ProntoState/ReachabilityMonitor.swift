@@ -45,6 +45,11 @@ public actor ReachabilityMonitor {
         publish()
     }
 
+    public func markReconnecting(hostId: String) {
+        guard mayConnect(), hosts[hostId]?.status == .offline else { return }
+        record(.reconnecting, hostId: hostId)
+    }
+
     func start() {
         guard pathMonitor == nil else { return }
         let monitor = NWPathMonitor()

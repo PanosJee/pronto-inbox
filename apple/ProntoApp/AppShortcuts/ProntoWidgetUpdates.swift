@@ -90,7 +90,12 @@ struct ProntoWidgetUpdates {
                     if shared != writtenShared {
                         let status = WidgetKeychainSnapshotStore.save(shared)
                         if status == errSecSuccess {
+                            let firstWrite = writtenShared == nil
                             writtenShared = shared
+                            if firstWrite {
+                                WidgetCenter.shared.reloadTimelines(ofKind: "app.pronto.client.widget.fleet-status")
+                                WidgetCenter.shared.reloadTimelines(ofKind: "app.pronto.client.widget.pending-approvals")
+                            }
                         } else {
                             logger.error("Could not publish shared Keychain widget snapshot (OSStatus \(status))")
                         }

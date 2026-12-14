@@ -4,12 +4,9 @@ import WidgetKit
 /// Identity only: the activity presentation owns its background, margins and status.
 struct RelayActivityIdentity: View {
     let host: String
-    private let project: String?
 
-    init(host: String, project: String?) {
+    init(host: String) {
         self.host = host
-        let name = project?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.project = name?.isEmpty == false ? name : nil
     }
 
     var body: some View {
@@ -17,33 +14,15 @@ struct RelayActivityIdentity: View {
             RelayActivityMark(size: 18)
                 .alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
 
-            if let project {
-                Text(verbatim: project)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .privacySensitive()
-
-                Text("·")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-
-                Text(verbatim: host)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .truncationMode(.middle)
-                    .privacySensitive()
-            } else {
-                Text(verbatim: host)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .truncationMode(.middle)
-                    .privacySensitive()
-            }
+            Text(verbatim: host)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.primary)
+                .truncationMode(.middle)
+                .privacySensitive()
         }
         .lineLimit(1)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(project.map { Text("Project: \($0), Host: \(host)") } ?? Text("Host: \(host)"))
+        .accessibilityLabel(Text("Host: \(host)"))
     }
 }
 

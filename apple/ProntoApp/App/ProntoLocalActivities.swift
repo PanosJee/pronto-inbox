@@ -18,6 +18,22 @@ final class ProntoLocalActivities {
         let activityID: String
         var turnAnchor: Date
         var offeredPermissionID: String?
+        var dismissed: Bool
+
+        init(activityID: String, turnAnchor: Date, offeredPermissionID: String?, dismissed: Bool = false) {
+            self.activityID = activityID
+            self.turnAnchor = turnAnchor
+            self.offeredPermissionID = offeredPermissionID
+            self.dismissed = dismissed
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            activityID = try container.decode(String.self, forKey: .activityID)
+            turnAnchor = try container.decode(Date.self, forKey: .turnAnchor)
+            offeredPermissionID = try container.decodeIfPresent(String.self, forKey: .offeredPermissionID)
+            dismissed = try container.decodeIfPresent(Bool.self, forKey: .dismissed) ?? false
+        }
     }
 
     // Persist both ownership and dismissal suppression: ActivityKit only lists current
@@ -30,11 +46,12 @@ final class ProntoLocalActivities {
 
     func run(services: ProntoAppServices) async {
         let (changes, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let center = NotificationCenter.default
-        let token = center.addObserver(for: UIApplication.DidBecomeActiveMessage.self) { _ in
-            signal.yield()
+        let activation = Task {
+            for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) {
+                signal.yield()
+            }
         }
-        defer { center.removeObserver(token) }
+        defer { activation.cancel() }
 
         let observation = Task {
             let inputs = Observations {
@@ -45,6 +62,8 @@ final class ProntoLocalActivities {
             for await _ in inputs { signal.yield() }
         }
         defer { observation.cancel() }
+
+        signal.yield()
 
         // Serialize ActivityKit writes; no independent foreground/feed reconcilers.
         for await _ in changes {
@@ -68,12 +87,12 @@ final class ProntoLocalActivities {
 
     private func reconcile(services: ProntoAppServices) async {
         let seed = services.verifiedSeedHost
-        let reachability = services.reachabilityByHost
         let snapshot: CachedFleetSnapshot?
-        if seed != nil, let store = services.store, reachability.values.contains(where: { $0.status == .connected }) {
+        if seed != nil, let store = services.store,
+           services.reachabilityByHost.values.contains(where: { $0.status == .connected }) {
             // FleetSync persists the feed before publishing a connected heartbeat, but the
             // service may not yet have copied it off disk. Never start from that old copy.
-            do { snapshot = try await store.loadFleet() }
+            do { snapshot = try await store.loadFleet() ?? services.snapshot }
             catch {
                 logger.error("Couldn't read the fleet snapshot for Live Activities")
                 return
@@ -82,13 +101,25 @@ final class ProntoLocalActivities {
             snapshot = services.snapshot
         }
         guard !Task.isCancelled, services.verifiedSeedHost == seed else { return }
+        let reachability = services.reachabilityByHost
 
         var occupied: Set<ProntoTaskKey> = []
         var owned: [ProntoTaskKey: LiveActivity] = [:]
-        for activity in LiveActivity.activities where Self.isLive(activity) {
+        var observedActivityIDs: Set<String> = []
+        for activity in LiveActivity.activities {
+            observedActivityIDs.insert(activity.id)
             let key = ProntoTaskKey(hostId: activity.attributes.hostId, taskId: activity.attributes.taskId)
-            occupied.insert(key)
-            if receipts[key.hostId]?[key.taskId]?.activityID == activity.id { owned[key] = activity }
+            if Self.isLive(activity) {
+                occupied.insert(key)
+                if receipts[key.hostId]?[key.taskId]?.activityID == activity.id { owned[key] = activity }
+            } else if var receipt = receipts[key.hostId]?[key.taskId], receipt.activityID == activity.id {
+                if activity.activityState == .dismissed {
+                    receipt.dismissed = true
+                    setReceipt(receipt, for: key)
+                } else {
+                    setReceipt(nil, for: key)
+                }
+            }
         }
 
         let paired = seed.map { seed in
@@ -113,7 +144,12 @@ final class ProntoLocalActivities {
                     let key = ProntoTaskKey(hostId: hostID, taskId: task.id)
                     missing.remove(task.id)
                     let existing = owned.removeValue(forKey: key)
-                    let receipt = receipts[hostID]?[task.id]
+                    var receipt = receipts[hostID]?[task.id]
+                    if let currentReceipt = receipt, !currentReceipt.dismissed,
+                       existing == nil, !observedActivityIDs.contains(currentReceipt.activityID) {
+                        setReceipt(nil, for: key)
+                        receipt = nil
+                    }
                     let phase = Self.phase(for: task)
                     let ongoing = phase == .running || phase == .waitingPermission
                     if let existing, let receipt {
@@ -135,7 +171,7 @@ final class ProntoLocalActivities {
                             setReceipt(Receipt(activityID: started.id, turnAnchor: task.turnStartedAt ?? feed.generatedAt,
                                                offeredPermissionID: state.permissionSummary?.id), for: key)
                         } catch {
-                            logger.debug("Couldn't start a local Live Activity: \(error.localizedDescription, privacy: .private)")
+                            logger.error("Couldn't start a local Live Activity: \(error.localizedDescription, privacy: .public)")
                         }
                     } else if !ongoing, receipt != nil, !occupied.contains(key) {
                         setReceipt(nil, for: key)
@@ -211,7 +247,8 @@ final class ProntoLocalActivities {
                 state.permissionSummary = nil
                 state.phase = .running
             }
-            if state.permissionSummary?.id == current.state.permissionSummary?.id {
+            if current.state.phase != .offline,
+               state.permissionSummary?.id == current.state.permissionSummary?.id {
                 state.intentFeedback = current.state.intentFeedback
             }
         }
@@ -272,7 +309,7 @@ final class ProntoLocalActivities {
     }
 
     private static func canStart(turn: Date?, after receipt: Receipt?) -> Bool {
-        guard let receipt else { return true }
+        guard let receipt, receipt.dismissed else { return true }
         return turn.map { $0 > receipt.turnAnchor } ?? false
     }
 

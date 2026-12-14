@@ -14,7 +14,7 @@ struct ProntoLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         RelayActivityMark(size: 18)
-                        Text(verbatim: activity.nonblankProject ?? activity.state.hostName)
+                        Text(verbatim: activity.state.hostName)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)

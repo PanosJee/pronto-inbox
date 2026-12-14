@@ -24,7 +24,7 @@ nonisolated struct ProntoFleetStatusEntry: WidgetKit.TimelineEntry, Sendable {
     var isPreview = false
 
     struct Approval: Sendable, Identifiable {
-        struct ID: Hashable, Sendable {
+        struct ID: Hashable, Sendable, Codable {
             let host: String
             let task: String
             let permission: String
@@ -191,8 +191,10 @@ nonisolated struct ProntoWidgetProvider: TimelineProvider {
                 }
                 return project(snapshot, status: status, feedbackByHost: feedbackByHost)
             } catch {
-                logger.error("Could not read the shared fleet snapshot")
+                logger.error("Could not read the App Group fleet snapshot: \(error.localizedDescription, privacy: .public)")
+                #if !os(iOS)
                 return .unavailable(.sharedStorageUnavailable)
+                #endif
             }
         }
 

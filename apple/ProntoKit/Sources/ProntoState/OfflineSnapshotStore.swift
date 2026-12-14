@@ -70,7 +70,11 @@ public actor OfflineSnapshotStore {
     }
 
     public func loadFleet() throws -> CachedFleetSnapshot? {
-        try coordinate(writing: false) { try read(CachedFleetSnapshot.self, at: fleetFile($0)) }
+        try coordinate(writing: false) { root in
+            guard var snapshot = try read(CachedFleetSnapshot.self, at: fleetFile(root)) else { return nil }
+            snapshot.hosts.removeAll(where: Self.isUnverifiedProvisionalHost)
+            return snapshot
+        }
     }
 
     public func saveFleet(_ snapshot: CachedFleetSnapshot) throws {
@@ -100,7 +104,8 @@ public actor OfflineSnapshotStore {
             let file = fleetFile(root)
             var snapshot = try read(CachedFleetSnapshot.self, at: file)
                 ?? CachedFleetSnapshot(savedAt: savedAt, hosts: [], feeds: [])
-            for host in hosts {
+            snapshot.hosts.removeAll(where: Self.isUnverifiedProvisionalHost)
+            for host in hosts where !Self.isUnverifiedProvisionalHost(host) {
                 if let index = snapshot.hosts.firstIndex(where: { $0.hostId == host.hostId }) {
                     if case let .preserve(exception) = routes, host.hostId != exception {
                         snapshot.hosts[index] = host.withBaseURL(snapshot.hosts[index].baseUrl)
@@ -176,6 +181,12 @@ public actor OfflineSnapshotStore {
         public let taskId: String?
         public let message: String
         public let recordedAt: Date
+
+        public init(taskId: String?, message: String, recordedAt: Date = .now) {
+            self.taskId = taskId
+            self.message = message
+            self.recordedAt = recordedAt
+        }
     }
 
     public func saveIntentFeedback(hostId: String, taskId: String?, message: String) throws {
@@ -239,6 +250,12 @@ public actor OfflineSnapshotStore {
         let options: Data.WritingOptions = .atomic
         #endif
         try ProntoJSON.encoder().encode(value).write(to: file, options: options)
+    }
+
+    private static func isUnverifiedProvisionalHost(_ host: Host) -> Bool {
+        (host.hostId.hasPrefix("ts-node-") || host.hostId.hasPrefix("ts-dns-"))
+            && !host.bridgeReachable
+            && host.lastSeenAt == nil
     }
 
     private func fleetFile(_ root: URL) -> URL { root.appending(component: "fleet-summary.json") }

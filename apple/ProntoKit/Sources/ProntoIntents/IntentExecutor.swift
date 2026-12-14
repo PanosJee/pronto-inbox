@@ -98,7 +98,7 @@ public struct IntentExecutor: Sendable {
     public func refreshFleet(hostId: String? = nil) async throws {
         let hosts: [Host]
         if let hostId { hosts = [try await configuredHost(hostId)] }
-        else { hosts = try await store.loadFleet()?.hosts ?? [] }
+        else { hosts = try await loadFleetSnapshot()?.hosts ?? [] }
         guard let first = hosts.first else { throw IntentActionError.noHost }
         let deadline = ContinuousClock.now.advanced(by: timeout)
         let refreshed = await withTaskGroup(of: Bool.self) { group in
@@ -128,7 +128,8 @@ public struct IntentExecutor: Sendable {
             let client = makeClient(host)
             let feed = try await withinDeadline(host: host.hostname, deadline: deadline) { try await client.feed() }
             guard feed.hostId == host.hostId else { throw IntentActionError.mismatchedHost }
-            try await store.mergeFleet(feed: feed)
+            let merged = try await store.mergeFleet(feed: feed)
+            mirrorKeychainSnapshot(snapshot: merged)
             await clearFeedback(hostId: host.hostId, taskId: nil)
             return true
         } catch {
@@ -137,8 +138,21 @@ public struct IntentExecutor: Sendable {
         }
     }
 
+    private func loadFleetSnapshot() async throws -> CachedFleetSnapshot? {
+        if let local = try await store.loadFleet(), !local.hosts.isEmpty {
+            return local
+        }
+        #if os(iOS)
+        if store.location == .applicationSupport,
+           case .loaded(let shared) = WidgetKeychainSnapshotStore.load() {
+            return shared.snapshot
+        }
+        #endif
+        return try await store.loadFleet()
+    }
+
     private func configuredHost(_ hostId: String) async throws -> Host {
-        guard let host = try await store.loadFleet()?.hosts.first(where: { $0.hostId == hostId }) else {
+        guard let host = try await loadFleetSnapshot()?.hosts.first(where: { $0.hostId == hostId }) else {
             throw IntentActionError.noHost
         }
         return host
@@ -150,7 +164,7 @@ public struct IntentExecutor: Sendable {
            status == .offline || status == .tailscaleOff {
             throw IntentActionError.unreachable(host: host.hostname)
         }
-        let feed = try await store.loadFleet()?.feeds.first(where: { $0.hostId == host.hostId })
+        let feed = try await loadFleetSnapshot()?.feeds.first(where: { $0.hostId == host.hostId })
         let summary = feed.flatMap { feed in
             [feed.lanes.waiting, feed.lanes.running, feed.lanes.review, feed.lanes.done]
                 .lazy.compactMap { $0.first(where: { $0.id == taskId }) }.first
@@ -192,16 +206,73 @@ public struct IntentExecutor: Sendable {
     private func resolve(hostId: String, taskId: String, permissionId: String) async {
         do { try await store.resolvePermission(hostId: hostId, taskId: taskId, permissionId: permissionId) }
         catch { logger.error("Permission resolved on the bridge, but cache reconciliation failed") }
+        #if os(iOS)
+        if store.location == .applicationSupport,
+           case .loaded(let shared) = WidgetKeychainSnapshotStore.load() {
+            var updated = shared.snapshot
+            if let index = updated.feeds.firstIndex(where: { $0.hostId == hostId }) {
+                var feed = updated.feeds[index]
+                feed.pendingPermissions.removeAll { $0.id == permissionId && $0.agentId == taskId }
+                updated.feeds[index] = feed
+            }
+            WidgetKeychainSnapshotStore.save(WidgetSharedSnapshot(
+                snapshot: updated, reachability: shared.reachability, intentFeedback: shared.intentFeedback
+            ))
+        }
+        #endif
     }
 
     private func record(_ failure: IntentActionError, hostId: String, taskId: String?) async {
         do { try await store.saveIntentFeedback(hostId: hostId, taskId: taskId, message: failure.localizedDescription) }
         catch { logger.error("Could not persist intent feedback") }
+        #if os(iOS)
+        if store.location == .applicationSupport,
+           case .loaded(let shared) = WidgetKeychainSnapshotStore.load() {
+            var feedback = shared.intentFeedback
+            feedback[hostId] = OfflineSnapshotStore.IntentFeedback(
+                taskId: taskId, message: failure.localizedDescription, recordedAt: .now
+            )
+            WidgetKeychainSnapshotStore.save(WidgetSharedSnapshot(
+                snapshot: shared.snapshot, reachability: shared.reachability, intentFeedback: feedback
+            ))
+        }
+        #endif
     }
 
     private func clearFeedback(hostId: String, taskId: String?) async {
         do { try await store.clearIntentFeedback(hostId: hostId, taskId: taskId) }
         catch { logger.error("Could not clear previous intent feedback") }
+        #if os(iOS)
+        if store.location == .applicationSupport,
+           case .loaded(let shared) = WidgetKeychainSnapshotStore.load(),
+           shared.intentFeedback[hostId]?.taskId == taskId {
+            var feedback = shared.intentFeedback
+            feedback.removeValue(forKey: hostId)
+            WidgetKeychainSnapshotStore.save(WidgetSharedSnapshot(
+                snapshot: shared.snapshot, reachability: shared.reachability, intentFeedback: feedback
+            ))
+        }
+        #endif
+    }
+
+    private func mirrorKeychainSnapshot(snapshot: CachedFleetSnapshot) {
+        #if os(iOS)
+        guard store.location == .applicationSupport else { return }
+        if case .loaded(let shared) = WidgetKeychainSnapshotStore.load() {
+            var merged = shared.snapshot
+            for feed in snapshot.feeds {
+                if let index = merged.feeds.firstIndex(where: { $0.hostId == feed.hostId }) {
+                    if merged.feeds[index].generatedAt <= feed.generatedAt { merged.feeds[index] = feed }
+                } else {
+                    merged.feeds.append(feed)
+                }
+            }
+            merged.savedAt = max(merged.savedAt, snapshot.savedAt)
+            WidgetKeychainSnapshotStore.save(WidgetSharedSnapshot(
+                snapshot: merged, reachability: shared.reachability, intentFeedback: shared.intentFeedback
+            ))
+        }
+        #endif
     }
 
     private static func presentation(of error: any Error, host: String) -> IntentActionError {

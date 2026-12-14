@@ -30,7 +30,7 @@ struct ProntoActivityDetail: View {
 
     private var topIdentityRow: some View {
         HStack(alignment: .center, spacing: 8) {
-            RelayActivityIdentity(host: activity.state.hostName, project: activity.nonblankProject)
+            RelayActivityIdentity(host: activity.state.hostName)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             statusBadge
@@ -473,11 +473,26 @@ struct ProntoActivityDetail: View {
 struct ProntoActivityClock: View {
     let since: Date
 
+    private var placeholder: String {
+        let elapsed = max(Date.now.timeIntervalSince(since), 0)
+        return elapsed >= 3_000 ? "0:00:00" : "00:00"
+    }
+
     var body: some View {
-        Text(min(since, .now), style: .timer)
+        // Dynamic `.timer` Text has no finite ideal width on iOS 27: measuring it under
+        // `fixedSize` returns NaN and crashes or blanks the Lock Screen Live Activity banner.
+        // Size from a static monospaced placeholder and render the live timer in an overlay.
+        Text(placeholder)
+            .hidden()
+            .accessibilityHidden(true)
+            .overlay(alignment: .trailing) {
+                Text(min(since, .now), style: .timer)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .accessibilityHint("Time since the turn started.")
+            }
             .monospacedDigit()
-            .accessibilityHint("Time since the turn started.")
-            .fixedSize(horizontal: true, vertical: false)
     }
 }
 #endif

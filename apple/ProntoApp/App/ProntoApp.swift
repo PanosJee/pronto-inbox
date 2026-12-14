@@ -49,6 +49,7 @@ struct ProntoApp: App {
                 // Widget and Shortcut intents may have written the snapshot outside the app.
                 if scenePhase == .active, services.isStarted {
                     await services.reloadFromCache()
+                    await services.reconnectOfflineHosts()
                 }
             }
             #if os(iOS)

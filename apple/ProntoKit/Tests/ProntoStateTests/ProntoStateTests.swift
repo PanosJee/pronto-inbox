@@ -256,3 +256,30 @@ private func detail(id: String, hostId: String) throws -> CachedTaskDetail {
             == OfflineSnapshotStore.defaultAppGroupIdentifier
     )
 }
+
+@Test func prunesUnverifiedProvisionalHostsWhileKeepingVerifiedOfflineHosts() async throws {
+    let root = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try OfflineSnapshotStore(directory: root)
+    let hosts = try ProntoJSON.decoder().decode(Hosts.self, from: fixture("hosts"))
+    let verifiedOffline = try #require(hosts.discoveredHosts.first)
+    let iphone = Host(
+        hostId: "ts-node-iphone123",
+        hostname: "iphone",
+        dnsName: "iphone.example.ts.net",
+        baseUrl: try #require(URL(string: "https://iphone.example.ts.net:6789")),
+        online: false,
+        bridgeReachable: false,
+        waitingCount: 0,
+        runningCount: 0,
+        reviewCount: 0
+    )
+    let legacy = CachedFleetSnapshot(savedAt: .now, hosts: [hosts.selfHost, verifiedOffline, iphone], feeds: [])
+    try await store.saveFleet(legacy)
+
+    let loaded = try #require(await store.loadFleet())
+    #expect(loaded.hosts.map(\.hostId) == [hosts.selfHost.hostId, verifiedOffline.hostId])
+
+    let merged = try await store.mergeDiscoveredFleet(hosts: [hosts.selfHost, iphone])
+    #expect(merged.hosts.map(\.hostId) == [hosts.selfHost.hostId, verifiedOffline.hostId])
+}

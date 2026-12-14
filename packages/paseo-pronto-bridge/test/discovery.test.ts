@@ -10,11 +10,11 @@ const local = {
   Online: true,
 };
 
-function peer(label: string, online = true) {
-  return { ID: `${label}-node`, HostName: label, DNSName: `${label}.${suffix}.`, Online: online };
+function peer(label: string, online = true, os = "macOS") {
+  return { ID: `${label}-node`, HostName: label, DNSName: `${label}.${suffix}.`, Online: online, OS: os };
 }
 
-function status(...peers: ReturnType<typeof peer>[]) {
+function status(...peers: Array<Record<string, unknown>>) {
   return JSON.stringify({
     BackendState: "Running",
     Self: local,
@@ -41,12 +41,15 @@ afterEach(() => {
 });
 
 describe("tailnet discovery", () => {
-  it("probes only distinct online peers with valid names on the local tailnet", async () => {
+  it("probes only distinct online non-mobile peers and publishes only verified bridges", async () => {
     const runStatus = vi.fn(async () => status(
       local,
       { ...local, DNSName: `another-name.${suffix}.` },
       { ...peer("laptop"), DNSName: `Laptop.${suffix.toUpperCase()}.` },
       peer("laptop"),
+      peer("iphone", true, "iOS"),
+      peer("android", true, "android"),
+      peer("appletv", true, "tvOS"),
       peer("sleeping", false),
       { ...peer("shared"), DNSName: "shared.other.ts.net." },
       { ...peer("nested"), DNSName: `nested.another.${suffix}.` },
@@ -71,11 +74,6 @@ describe("tailnet discovery", () => {
         hostId: "host-laptop", hostname: "laptop", dnsName: `laptop.${suffix}`,
         baseUrl: `https://laptop.${suffix}:${port}`, online: true, bridgeReachable: true,
         paseoVersion: "0.19.1", lastSeenAt: expect.any(String),
-        waitingCount: 0, runningCount: 0, reviewCount: 0,
-      },
-      {
-        hostId: "ts-node-sleeping-node", hostname: "sleeping", dnsName: `sleeping.${suffix}`,
-        baseUrl: `https://sleeping.${suffix}:${port}`, online: false, bridgeReachable: false,
         waitingCount: 0, runningCount: 0, reviewCount: 0,
       },
     ]);
@@ -127,21 +125,20 @@ describe("tailnet discovery", () => {
     expect(fetcher.mock.calls).toEqual([
       [`https://mac.${suffix}:${port}/v1/health`, { redirect: "error", signal: expect.any(AbortSignal) }],
     ]);
-    expect(discovery.snapshot().peers).toMatchObject([{ hostId: "ts-node-mac-node", bridgeReachable: false }]);
+    expect(discovery.snapshot().peers).toEqual([]);
   });
 
   it.each<[string, () => Response]>([
     ["a different DNS identity", () => health("different")],
     ["an invalid host ID", () => health("mac", { hostId: "not/a/host-id" })],
     ["an oversized health body", () => health("mac", { hostname: "a".repeat(10_000) })],
-  ])("rejects %s without injecting a version", async (_, response) => {
+  ])("rejects %s without publishing an unverified host", async (_, response) => {
     const discovery = createDiscovery({
       port, runStatus: async () => status(peer("mac")), fetcher: async () => response(),
     });
     await discovery.refresh();
 
-    expect(discovery.snapshot().peers).toMatchObject([{ hostId: "ts-node-mac-node", bridgeReachable: false }]);
-    expect(discovery.snapshot().peers[0]).not.toHaveProperty("paseoVersion");
+    expect(discovery.snapshot().peers).toEqual([]);
   });
 
   it("keeps a capped number of probes in flight and aborts their deadlines", async () => {
@@ -165,8 +162,7 @@ describe("tailnet discovery", () => {
     await pending;
 
     expect(signals.every((signal) => signal.aborted)).toBe(true);
-    expect(discovery.snapshot().peers.map(({ hostname, online, bridgeReachable }) => [hostname, online, bridgeReachable]))
-      .toEqual(peers.map(({ HostName }) => [HostName, true, false]));
+    expect(discovery.snapshot().peers).toEqual([]);
   });
 
   it("shares background and manual refreshes, caches results, and aborts an in-flight status on stop", async () => {
@@ -177,8 +173,8 @@ describe("tailnet discovery", () => {
     const runStatus = vi.fn(async (signal: AbortSignal) => {
       statusSignal = signal;
       return await delayedStatus;
-    }).mockResolvedValueOnce(status(peer("cached", false)));
-    const fetcher = vi.fn<typeof fetch>();
+    }).mockResolvedValueOnce(status(peer("cached", true)));
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(health("cached"));
     const onChange = vi.fn();
     const discovery = createDiscovery({ port, runStatus, fetcher, onChange });
     discovery.start();
@@ -201,7 +197,7 @@ describe("tailnet discovery", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(discovery.snapshot()).toEqual({ peers: [] });
     expect(runStatus).toHaveBeenCalledTimes(2);
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });

@@ -231,10 +231,28 @@ public final class ProntoAppServices {
         do {
             try await intentExecutor.refreshFleet(hostId: hostId)
             await reloadFromCache()
+            await reconnectOfflineHosts()
             WidgetCenter.shared.reloadAllTimelines()
         } catch {
             lastRefreshError = error.localizedDescription
             await reloadFromCache()
+        }
+    }
+
+    /// Wakes any host monitor sleeping in reconnect backoff when returning to foreground or refreshing.
+    public func reconnectOfflineHosts() async {
+        guard let fleetSync, isStarted else { return }
+        var restartedAny = false
+        for host in hosts where reachabilityByHost[host.hostId]?.status != .connected {
+            if let existing = hostStreamTasks.removeValue(forKey: host.hostId) {
+                existing.task.cancel()
+                await existing.task.value
+            }
+            await fleetSync.reachability.markReconnecting(hostId: host.hostId)
+            restartedAny = true
+        }
+        if restartedAny {
+            reconcileHostMonitors()
         }
     }
 

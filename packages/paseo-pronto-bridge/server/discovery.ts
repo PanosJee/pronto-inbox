@@ -49,6 +49,13 @@ interface Observation {
 const PROBE_CONCURRENCY = 4;
 const STATUS_TIMEOUT_MS = 3_000;
 const MAX_HEALTH_BYTES = 8_192;
+const NON_HOST_OS: Record<string, true> = {
+  ios: true,
+  ipados: true,
+  android: true,
+  tvos: true,
+  watchos: true,
+};
 const hostIdPattern = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/;
 const dnsLabelPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 const healthSchema = z.strictObject({
@@ -113,7 +120,13 @@ function parseStatus(json: string): Status {
   for (const value of Object.values(record(status?.Peer) ?? {})) {
     const entry = record(value);
     const name = dnsName(entry?.DNSName);
-    if (!entry || !name || seen.has(name) || name.slice(name.indexOf(".") + 1) !== suffix) {
+    if (
+      !entry ||
+      !name ||
+      seen.has(name) ||
+      name.slice(name.indexOf(".") + 1) !== suffix ||
+      (typeof entry.OS === "string" && NON_HOST_OS[entry.OS.trim().toLowerCase()])
+    ) {
       continue;
     }
     const peer = node(entry, name);
@@ -219,43 +232,43 @@ export function createDiscovery({
   let self: Self | undefined;
   let observations = new Map<string, Observation>();
 
-  async function observe(peer: Peer, signal: AbortSignal): Promise<Observation> {
+  async function observe(peer: Peer, signal: AbortSignal): Promise<Observation | undefined> {
     const { provisionalId, hostname, dnsName, online } = peer;
     const baseUrl = `https://${dnsName}:${port}`;
     const prior = observations.get(dnsName);
     const previous = prior?.provisionalId === provisionalId ? prior.host : undefined;
-    const host: Host = {
-      hostId: previous?.hostId ?? provisionalId,
-      hostname,
-      dnsName,
-      baseUrl,
-      online,
-      bridgeReachable: false,
-      waitingCount: 0,
-      runningCount: 0,
-      reviewCount: 0,
-      ...(previous?.lastSeenAt ? { lastSeenAt: previous.lastSeenAt } : {}),
-      ...(previous?.paseoVersion ? { paseoVersion: previous.paseoVersion } : {}),
-    };
+    let health: z.infer<typeof healthSchema> | undefined;
     if (online) {
       try {
-        const health = await withinDeadline(signal, probeTimeoutMs, async (probeSignal) => {
+        health = await withinDeadline(signal, probeTimeoutMs, async (probeSignal) => {
           const response = await fetcher(`${baseUrl}/v1/health`, {
             signal: probeSignal,
             redirect: "error",
           });
           return await readHealth(response, dnsName, probeSignal);
         });
-        if (health) {
-          host.hostId = health.hostId;
-          host.paseoVersion = health.paseoVersion;
-          host.bridgeReachable = true;
-          host.lastSeenAt = new Date().toISOString();
-        }
       } catch {
         // Tailnet presence does not imply the bridge is listening or healthy.
       }
     }
+    if (!health && !previous) {
+      return undefined;
+    }
+    const host: Host = {
+      hostId: health?.hostId ?? previous!.hostId,
+      hostname,
+      dnsName,
+      baseUrl,
+      online,
+      bridgeReachable: Boolean(health),
+      waitingCount: 0,
+      runningCount: 0,
+      reviewCount: 0,
+      ...(health ? { lastSeenAt: new Date().toISOString(), paseoVersion: health.paseoVersion } : {
+        ...(previous?.lastSeenAt ? { lastSeenAt: previous.lastSeenAt } : {}),
+        ...(previous?.paseoVersion ? { paseoVersion: previous.paseoVersion } : {}),
+      }),
+    };
     return { provisionalId, host };
   }
 
@@ -289,7 +302,7 @@ export function createDiscovery({
     if (signal.aborted) return;
     // The local HTTP authority must not wait behind peer probe batches.
     self = status.self;
-    const results: Observation[] = [];
+    const results: Array<Observation | undefined> = [];
     const entries = status.peers.entries();
     async function worker() {
       while (!signal.aborted) {
@@ -302,7 +315,9 @@ export function createDiscovery({
     await Promise.all(Array.from({ length: Math.min(PROBE_CONCURRENCY, status.peers.length) }, worker));
     if (!signal.aborted) {
       const next = new Map<string, Observation>();
-      for (const result of results) next.set(result.host.dnsName, result);
+      for (const result of results) {
+        if (result) next.set(result.host.dnsName, result);
+      }
       publish(status.self, next, signal);
     }
   }
