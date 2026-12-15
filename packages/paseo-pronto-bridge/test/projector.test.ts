@@ -243,3 +243,50 @@ it('includes structured MCP server and tool identity in permission summaries', (
   const { feed } = projection(agent('mcp-task', { pendingPermissions: [mcpReq] }));
   expect(feed.pendingPermissions[0]?.summary).toBe('github · create_pull_request: Create a pull request');
 });
+
+it('handles Paseo question variants: missing header, free-text options, html ask forms, and free-form fallback', async () => {
+  const respondToPermission = vi.fn(async () => {});
+  const handle = { id: 'task', respondToPermission } as unknown as AgentHandle;
+
+  // 1. Optional header & empty options (free-text question in Paseo)
+  const freeTextReq = {
+    id: 'q-free', provider: 'claude', kind: 'question' as const, name: 'AskUserQuestion',
+    input: { questions: [{ question: 'Which branch name?' }] },
+  };
+  const { feed: freeFeed } = projection(agent('task', { pendingPermissions: [freeTextReq] }));
+  expect(freeFeed.lanes.waiting[0]?.topPermission?.questions).toEqual([
+    { id: 'q1', prompt: 'Which branch name?', options: [], multiple: false },
+  ]);
+  await respond(handle, agent('task', { pendingPermissions: [freeTextReq] }), 'q-free', {
+    agentId: 'task', behavior: 'allow', answers: { q1: ['feat/mobile-ask'] },
+  });
+  expect(respondToPermission).toHaveBeenLastCalledWith({
+    requestId: 'q-free',
+    response: { behavior: 'allow', updatedInput: { ...freeTextReq.input, answers: { 'Which branch name?': 'feat/mobile-ask' } } },
+  });
+
+  // 2. HTML ask form inside Paseo (e.g. omp running under Paseo)
+  const htmlReq = {
+    id: 'q-html', provider: 'omp', kind: 'question' as const, name: 'ask',
+    input: {
+      i: 'Pick database',
+      html: '<form><fieldset><legend>Database</legend><label><input type="radio" name="db" value="pg"> Postgres</label><label><input type="radio" name="db" value="sqlite"> SQLite</label></fieldset></form>',
+    },
+  };
+  const { feed: htmlFeed } = projection(agent('task', { pendingPermissions: [htmlReq] }));
+  expect(htmlFeed.lanes.waiting[0]?.topPermission?.questions).toEqual([
+    { id: 'q1', prompt: 'Database', options: ['Postgres', 'SQLite'], multiple: false },
+  ]);
+
+  // 3. Unstructured free-form Paseo question (no `questions` schema) still accepts answers
+  const rawReq = {
+    id: 'q-raw', provider: 'codex', kind: 'question' as const, name: 'ask', title: 'Confirm target env', input: {},
+  };
+  await respond(handle, agent('task', { pendingPermissions: [rawReq] }), 'q-raw', {
+    agentId: 'task', behavior: 'allow', answers: { response: ['staging'] },
+  });
+  expect(respondToPermission).toHaveBeenLastCalledWith({
+    requestId: 'q-raw',
+    response: { behavior: 'allow', updatedInput: { answers: { response: 'staging' } } },
+  });
+});

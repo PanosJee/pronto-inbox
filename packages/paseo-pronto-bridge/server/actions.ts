@@ -73,14 +73,26 @@ export async function respond(agent: AgentHandle, snapshot: Agent, id: string, r
       if (response.message !== undefined) throw new HttpError(422, 'permission_message_unsupported', 'Paseo accepts a message only when denying permission.');
       let updatedInput: Record<string, unknown> | undefined;
       if (response.answers !== undefined) {
-        const questions = pending.kind === 'question' ? permissionQuestions(pending) : [];
-        if (!questions.length) throw new HttpError(422, 'permission_answers_unsupported', 'This permission does not expose a supported question form.');
+        if (pending.kind !== 'question') {
+          throw new HttpError(422, 'permission_answers_unsupported', 'This permission does not expose a supported question form.');
+        }
+        const questions = permissionQuestions(pending);
         const answers = new Map<string, string>();
-        for (const [key, values] of Object.entries(response.answers)) {
-          const index = /^q[1-9]\d*$/.test(key) ? Number(key.slice(1)) - 1 : -1;
-          const question = questions[index];
-          if (!question || (!question.multiSelect && values.length > 1)) throw new HttpError(422, 'invalid_answers', 'Answers must match the pending question form.');
-          answers.set(question.header, values.join(', '));
+        if (!questions.length) {
+          // Free-form Paseo question with no structured options schema: forward the
+          // user's answer text under each submitted key instead of rejecting with 422.
+          for (const [key, values] of Object.entries(response.answers)) {
+            const joined = values.map((v) => v.trim()).filter(Boolean).join(', ');
+            if (joined) answers.set(key, joined);
+          }
+          if (!answers.size) throw new HttpError(422, 'invalid_answers', 'Answers must not be empty.');
+        } else {
+          for (const [key, values] of Object.entries(response.answers)) {
+            const index = /^q[1-9]\d*$/.test(key) ? Number(key.slice(1)) - 1 : -1;
+            const question = questions[index];
+            if (!question || (!question.multiSelect && values.length > 1)) throw new HttpError(422, 'invalid_answers', 'Answers must match the pending question form.');
+            answers.set(question.header, values.join(', '));
+          }
         }
         updatedInput = { ...pending.input, answers: Object.fromEntries(answers) };
       }

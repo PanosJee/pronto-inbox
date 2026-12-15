@@ -114,6 +114,167 @@ it('parses omp JSONL transcripts into title, model, usage, workSummary, and time
   ]);
 });
 
+it('marks an unanswered ask tool call as a pending question and resolves it once answered', () => {
+  const mk = (asked: boolean, answered: boolean) => parseOmpSessionJsonl([
+    JSON.stringify({ type: 'message', timestamp: '2026-12-15T10:00:00.000Z', message: { role: 'user', content: [{ type: 'text', text: 'Deploy it' }] } }),
+    JSON.stringify({
+      type: 'message',
+      timestamp: '2026-12-15T10:01:00.000Z',
+      message: {
+        role: 'assistant',
+        content: asked
+          ? [{ type: 'toolCall', id: 'ask-1', name: 'ask', arguments: { i: 'Pick a region', html: '<p>Where should <b>it</b> deploy?</p>' } }]
+          : [{ type: 'text', text: 'Deployed.' }],
+      },
+    }),
+    ...(answered ? [JSON.stringify({
+      type: 'message',
+      timestamp: '2026-12-15T10:02:00.000Z',
+      message: { role: 'toolResult', toolCallId: 'ask-1', toolName: 'ask', content: [{ type: 'text', text: 'User answers: {"region": "eu"}' }] },
+    })] : []),
+  ].join('\n'));
+
+  const pending = mk(true, false);
+  expect(pending.pendingAsk).toEqual({
+    prompt: 'Pick a region',
+    requestedAt: '2026-12-15T10:01:00.000Z',
+    callId: 'ask-1',
+    questions: [{ id: 'q1', prompt: 'Where should it deploy?', options: [], multiple: false }],
+  });
+
+  // Falls back to stripped HTML text when no intent is present.
+  const noIntent = parseOmpSessionJsonl([
+    JSON.stringify({ type: 'message', timestamp: '2026-12-15T10:00:00.000Z', message: { role: 'user', content: [{ type: 'text', text: 'Deploy it' }] } }),
+    JSON.stringify({
+      type: 'message',
+      timestamp: '2026-12-15T10:01:00.000Z',
+      message: { role: 'assistant', content: [{ type: 'toolCall', id: 'ask-2', name: 'ask', arguments: { html: '<p>Use <b>us-east</b>?</p>' } }] },
+    }),
+  ].join('\n'));
+  expect(noIntent.pendingAsk?.prompt).toBe('Use us-east?');
+
+  expect(mk(true, true).pendingAsk).toBeUndefined();
+  expect(mk(false, false).pendingAsk).toBeUndefined();
+});
+
+it('projects topPermission onto both Tern feed summary and task detail with unique callId IDs', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pronto-tern-ask-'));
+  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  const ompFile = join(dir, 'session.jsonl');
+  const html = `<form>
+    <p>Sessions live in memory.</p>
+    <fieldset>
+      <legend>Session store</legend>
+      <label><input type="radio" name="store" value="sqlite" checked> SQLite</label>
+      <label><input type="radio" name="store" value="redis"> Redis</label>
+    </fieldset>
+  </form>`;
+  await writeFile(ompFile, [
+    JSON.stringify({ type: 'title', title: 'Pick store' }),
+    JSON.stringify({
+      type: 'message',
+      timestamp: '2026-12-15T10:01:00.000Z',
+      message: {
+        role: 'assistant',
+        content: [{ type: 'toolCall', id: 'call-store-1', name: 'ask', arguments: { i: 'Choose session store', html } }],
+      },
+    }),
+  ].join('\n'));
+
+  const run: CommandRunner = async (command, args) => {
+    if (command === 'tern' && args[0] === '--version') return { stdout: 'tern 0.9.56\n', stderr: '' };
+    if (command === 'tern' && args[0] === 'inspect') {
+      const inspect = sampleInspect();
+      inspect.panes[0]!.omp_session_file = ompFile;
+      inspect.panes[0]!.working = true;
+      return { stdout: JSON.stringify(inspect), stderr: '' };
+    }
+    if (command === 'tern' && args[0] === 'process') return { stdout: JSON.stringify({ pane: Number(args[1]), foreground: { name: 'zsh' } }), stderr: '' };
+    if (command === 'git') return { stdout: '', stderr: '' };
+    throw new Error(`Unexpected: ${command} ${args.join(' ')}`);
+  };
+
+  const adapter = createTernAdapter({
+    hostId: 'host-1',
+    stateFile: join(dir, 'tern-state.json'),
+    run,
+    spawnEvents: () => undefined,
+    pollIntervalMs: 60_000,
+  });
+  cleanups.push(() => adapter.stop());
+  await adapter.start();
+
+  const feed = adapter.feed();
+  expect(feed.counts.waiting).toBe(1);
+  const summary = feed.lanes.waiting[0]!;
+  expect(summary.topPermission).toBeDefined();
+  expect(summary.topPermission).toEqual(feed.pendingPermissions[0]);
+  expect(summary.topPermission?.questions).toEqual([
+    { id: 'q1', prompt: 'Session store', options: ['SQLite', 'Redis'], multiple: false },
+  ]);
+
+  const detail = await adapter.detail(summary.id);
+  expect(detail?.topPermission).toEqual(summary.topPermission);
+});
+
+it('dismisses the omp ask modal with Escape and delivers ordered structured answers via bracketed paste + Enter', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pronto-tern-answer-'));
+  cleanups.push(() => rm(dir, { recursive: true, force: true }));
+  const ompFile = join(dir, 'session.jsonl');
+  const html = `<form>
+    <fieldset><legend>Store</legend><label><input type="radio" name="s" value="a"> SQLite</label><label><input type="radio" name="s" value="b"> Redis</label></fieldset>
+    <fieldset><legend>Flags</legend><label><input type="checkbox" name="f" value="1"> Metrics</label><label><input type="checkbox" name="f" value="2"> Traces</label></fieldset>
+  </form>`;
+  await writeFile(ompFile, JSON.stringify({
+    type: 'message',
+    timestamp: '2026-12-15T10:01:00.000Z',
+    message: { role: 'assistant', content: [{ type: 'toolCall', id: 'call-99', name: 'ask', arguments: { i: 'Config', html } }] },
+  }) + '\n');
+
+  const sent: string[][] = [];
+  const run: CommandRunner = async (command, args) => {
+    if (command === 'tern' && args[0] === '--version') return { stdout: 'tern 0.9.56\n', stderr: '' };
+    if (command === 'tern' && args[0] === 'inspect') {
+      const inspect = sampleInspect();
+      inspect.panes[0]!.omp_session_file = ompFile;
+      inspect.panes[0]!.working = true;
+      return { stdout: JSON.stringify(inspect), stderr: '' };
+    }
+    if (command === 'tern' && args[0] === 'process') return { stdout: JSON.stringify({ pane: Number(args[1]), foreground: { name: 'zsh' } }), stderr: '' };
+    if (command === 'tern' && args[0] === 'send') { sent.push([...args]); return { stdout: '', stderr: '' }; }
+    if (command === 'git') return { stdout: '', stderr: '' };
+    throw new Error(`Unexpected: ${command} ${args.join(' ')}`);
+  };
+
+  const adapter = createTernAdapter({
+    hostId: 'host-1',
+    stateFile: join(dir, 'tern-state.json'),
+    run,
+    spawnEvents: () => undefined,
+    pollIntervalMs: 60_000,
+    askDismissDelayMs: 0,
+  });
+  cleanups.push(() => adapter.stop());
+  await adapter.start();
+
+  const perm = adapter.feed().pendingPermissions[0]!;
+  // Reject stale permission ID
+  await expect(adapter.permission('ask-stale', { agentId: perm.agentId, behavior: 'allow', answers: { q1: ['SQLite'] } }))
+    .rejects.toMatchObject({ code: 'permission_already_resolved' });
+
+  // Submit in reversed dictionary order (q2 before q1) — bridge restores q1 then q2 order.
+  await adapter.permission(perm.id, {
+    agentId: perm.agentId,
+    behavior: 'allow',
+    answers: { q2: ['Metrics', 'Traces'], q1: ['SQLite'] },
+  });
+  expect(sent).toEqual([
+    ['send', '4294967298', 'keys', 'Escape'],
+    ['send', '4294967298', 'paste', '[Answered in Pronto] Store -> SQLite | Flags -> Metrics, Traces'],
+    ['send', '4294967298', 'keys', 'Enter'],
+  ]);
+});
+
 it('projects active Tern agent panes, filters idle shells, tracks working->review transitions, and runs reply/stop/read/archive actions', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'pronto-tern-'));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));

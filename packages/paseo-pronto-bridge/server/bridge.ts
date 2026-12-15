@@ -16,7 +16,7 @@ import type { PushDispatcher, PushTelemetry } from './push-dispatcher.js';
 import { createSessionSummarizer, defaultSummaryCacheFile, type SummarizableTask } from './summarizer.js';
 import { createPaseoAgentRunner } from './summarizer-runners.js';
 import { createTaskCreation, listTaskCreationFolders, type TaskCreationModel, type TaskCreationProject, type TaskCreationService } from './task-creation.js';
-import { createTernAdapter, mergeFeeds, TERN_PROVIDER_PREFIX, type TernAdapter, type TernAdapterOptions } from './tern.js';
+import { createTernAdapter, mergeFeeds, respondToTernPermission, TERN_PROVIDER_PREFIX, type TernAdapter, type TernAdapterOptions } from './tern.js';
 
 type Settings = z.output<typeof bridgeSettings.schema>;
 type Composition = {
@@ -355,7 +355,8 @@ export function contribute(server: PluginServerContext, composition: Composition
         },
         async permission(id, response) {
           if (tern?.isTernTaskId(response.agentId)) {
-            throw new HttpError(409, 'permission_already_resolved', 'Tern panes do not expose brokered mid-turn permissions.');
+            await respondToTernPermission(tern, response, id);
+            return;
           }
           const { agent } = localAgent(response.agentId);
           await respond(agent, await freshAgent(agent), id, response);

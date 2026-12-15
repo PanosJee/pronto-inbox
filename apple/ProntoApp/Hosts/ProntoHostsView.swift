@@ -234,30 +234,30 @@ public struct ProntoHostsView: View {
     }
 }
 
-/// Swipe-to-forget exists only where lists swipe; macOS exposes the same action on context menu.
+/// Expose Forget Host via both context menu and (on iOS) trailing swipe so it works reliably
+/// in standalone tabs, sheets, and split views.
 private struct HostForgetSwipe: ViewModifier {
     let hostId: String
     let services: ProntoAppServices
 
     func body(content: Content) -> some View {
+        let menu = content.contextMenu {
+            Button(role: .destructive) {
+                Task { await services.forgetHost(hostId: hostId) }
+            } label: {
+                Label("Forget Host", systemImage: "trash")
+            }
+        }
         #if os(iOS)
-        content
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button(role: .destructive) {
-                    Task { await services.forgetHost(hostId: hostId) }
-                } label: {
-                    Label("Forget", systemImage: "trash")
-                }
+        menu.swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                Task { await services.forgetHost(hostId: hostId) }
+            } label: {
+                Label("Forget", systemImage: "trash")
             }
+        }
         #else
-        content
-            .contextMenu {
-                Button(role: .destructive) {
-                    Task { await services.forgetHost(hostId: hostId) }
-                } label: {
-                    Label("Forget Host", systemImage: "trash")
-                }
-            }
+        menu
         #endif
     }
 }

@@ -230,6 +230,15 @@ public struct ProntoFleetSidebarView: View {
                 Label("Forget Host", systemImage: "trash")
             }
         }
+        #if os(iOS)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                Task { await services.forgetHost(hostId: host.hostId) }
+            } label: {
+                Label("Forget", systemImage: "trash")
+            }
+        }
+        #endif
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("pronto.sidebar.host.\(host.hostId)")
     }

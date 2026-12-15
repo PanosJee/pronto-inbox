@@ -10,6 +10,16 @@ type Tool = Extract<Item, { type: "tool_call" }>;
 type Counts = { linesAdded: number; linesRemoved: number };
 type FileWork = Counts & { path: string };
 
+/// Tool-failure text is transcript noise (stack traces, npm output). Keep the first lines that
+/// identify the failure and drop the rest; full text stays in the session/transcript file.
+export function compactError(raw: string): string {
+  const lines = raw.split('\n').map((line) => line.trimEnd()).filter((line) => line.trim().length > 0);
+  if (lines.length === 0) return 'Tool returned an error.';
+  const keep = lines.slice(0, 4).join('\n');
+  const dropped = lines.length - 4;
+  return dropped > 0 ? `${keep}\n… +${dropped} more line${dropped === 1 ? '' : 's'}` : keep;
+}
+
 export type WorkSummary = Counts & {
   stepCount: number;
   toolCallCount: number;
@@ -288,7 +298,7 @@ export function projectTimeline(entries: readonly Entry[]): TimelineEntry[] {
         break;
       case "error":
       case "notification":
-        row.text = item.message;
+        row.text = compactError(item.message);
         break;
       case "todo":
         row.text = item.items.map(({ completed, status, text }) => `- [${(status ? status === "completed" : completed) ? "x" : " "}] ${text}`).join("\n");

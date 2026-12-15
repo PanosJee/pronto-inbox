@@ -101,10 +101,14 @@ final class ProntoTaskDetailState {
     }
 
     func permission(in context: ProntoTaskSelectionContext) -> PendingPermission? {
-        let permission = if detail == nil || usesNewerFeed(context) {
+        let permission: PendingPermission? = if detail == nil || usesNewerFeed(context) {
+            context.pendingPermission
+        } else if let detailPermission = detail?.summary.topPermission {
+            detailPermission
+        } else if detail?.summary.status == .waitingPermission || context.summary?.status == .waitingPermission {
             context.pendingPermission
         } else {
-            detail?.summary.topPermission
+            nil
         }
         guard let permission, !resolvedPermissionIDs.contains(permission.id) else { return nil }
         return permission

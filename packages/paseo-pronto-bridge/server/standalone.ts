@@ -9,7 +9,7 @@ import { createGitStatus } from './git.js';
 import { createBridgeHttp, HttpError, type BridgeHttp } from './http.js';
 import { createSessionSummarizer, defaultSummaryCacheFile } from './summarizer.js';
 import { createTernCliRunner } from './summarizer-runners.js';
-import { createTernAdapter } from './tern.js';
+import { createTernAdapter, respondToTernPermission } from './tern.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -145,9 +145,7 @@ export async function startStandaloneTernBridge(options: StandaloneOptions = {})
     },
     taskCreation: tern.taskCreation,
     action: (id, action) => tern.action(id, action),
-    permission: async () => {
-      throw new HttpError(409, 'permission_already_resolved', 'Tern panes do not expose brokered mid-turn permissions.');
-    },
+    permission: async (id, response) => respondToTernPermission(tern, response, id),
     registerDevice: store.register,
   });
 

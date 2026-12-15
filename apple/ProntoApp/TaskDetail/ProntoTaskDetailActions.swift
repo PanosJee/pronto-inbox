@@ -14,9 +14,11 @@ struct ProntoTaskPermissionPreview: View {
             )
             .foregroundStyle(RelayColors.waiting)
 
-            Text(verbatim: permission.summary)
-                .font(.subheadline)
-                .foregroundStyle(RelayColors.inkPrimary)
+            if showsSummaryLine {
+                Text(verbatim: permission.summary)
+                    .font(.subheadline)
+                    .foregroundStyle(RelayColors.inkPrimary)
+            }
 
             if let command = prontoDetailNonblank(permission.command) {
                 ProntoDetailCode(source: command, isSelectable: isSelectable)
@@ -32,6 +34,20 @@ struct ProntoTaskPermissionPreview: View {
                 }
             }
         }
+    }
+
+    /// Avoid repeating the exact same text twice when the single question's prompt matches the summary.
+    private var showsSummaryLine: Bool {
+        let summary = permission.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !summary.isEmpty else { return false }
+        if isSelectable,
+           permission.kind == .question,
+           let questions = permission.questions,
+           questions.count == 1,
+           questions[0].prompt.trimmingCharacters(in: .whitespacesAndNewlines) == summary {
+            return false
+        }
+        return true
     }
 }
 

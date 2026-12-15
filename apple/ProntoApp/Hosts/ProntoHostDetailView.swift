@@ -7,10 +7,12 @@ import SwiftUI
 /// lane summary, and per-host refresh actions.
 public struct ProntoHostDetailView: View {
     @Environment(ProntoAppServices.self) private var services
+    @Environment(\.dismiss) private var dismiss
 
     private let hostId: String
 
     @State private var isRefreshingHost = false
+    @State private var showsForgetConfirmation = false
 
     public init(hostId: String) {
         self.hostId = hostId
@@ -138,6 +140,34 @@ public struct ProntoHostDetailView: View {
                 }
                 .listRowBackground(RelayColors.surface)
             }
+
+            Section {
+                Button(role: .destructive) {
+                    showsForgetConfirmation = true
+                } label: {
+                    Label("Forget Host", systemImage: "trash")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityIdentifier("pronto.hostDetail.forgetButton")
+            } footer: {
+                Text("Removes \(host.hostname) and its cached snapshot from Pronto on this device.")
+            }
+            .listRowBackground(RelayColors.surface)
+        }
+        .confirmationDialog(
+            "Forget \(host.hostname)?",
+            isPresented: $showsForgetConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Forget Host", role: .destructive) {
+                Task {
+                    await services.forgetHost(hostId: host.hostId)
+                    dismiss()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This stops syncing with \(host.hostname) and clears its cached tasks on this device.")
         }
         .scrollContentBackground(.hidden)
         .background(RelayColors.canvas.ignoresSafeArea())

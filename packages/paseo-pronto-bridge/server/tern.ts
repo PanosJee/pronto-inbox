@@ -1,12 +1,13 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { idPattern, type CreateTaskRequest, type TaskAction } from '../shared/wire.js';
+import { idPattern, type CreateTaskRequest, type PermissionResponse, type TaskAction } from '../shared/wire.js';
 import { HttpError } from './http.js';
 import { createOmpSessionReader, type OmpSessionProjection } from './omp-session.js';
-import type { Feed } from './projector.js';
+import type { Feed, PendingPermission } from './projector.js';
 import type { RunningAgentCandidate, SummarizableTask } from './summarizer.js';
 import { listTaskCreationFolders, resolveFolderTarget, type TaskCreationProject, type TaskCreationService } from './task-creation.js';
 import type { TimelineEntry, WorkSummary } from './work.js';
@@ -105,6 +106,7 @@ export interface TernAdapterOptions {
   run?: CommandRunner;
   spawnEvents?: (bin: string) => ChildProcess | undefined;
   git?: (cwd: string) => Promise<{ branch?: string; gitAhead?: number; gitBehind?: number; gitDirty?: boolean }>;
+  askDismissDelayMs?: number;
   readOmpSession?: (path: string) => Promise<OmpSessionProjection | undefined>;
   now?: () => Date;
   onChange?: (feed: Feed) => void;
@@ -175,6 +177,7 @@ export interface TernAdapter {
   hasTask(id: string): boolean;
   detail(id: string): Promise<TernTaskDetail | undefined>;
   action(id: string, action: TaskAction): Promise<void>;
+  permission(id: string, response: PermissionResponse): Promise<void>;
   taskCreation: TaskCreationService;
   refresh(): Promise<boolean>;
   start(): Promise<void>;
@@ -191,6 +194,16 @@ const defaultRunner: CommandRunner = async (command, args, options) => {
   });
   return { stdout: String(stdout), stderr: String(stderr) };
 };
+
+/// Shared helper used by both the Paseo plugin authority and the standalone server so Tern
+/// question answers follow the exact same dismissal + delivery path.
+export async function respondToTernPermission(
+  tern: TernAdapter,
+  response: PermissionResponse,
+  permissionId?: string,
+): Promise<void> {
+  await tern.permission(permissionId ?? '', response);
+}
 
 export function parseGitNumstat(stdout: string): { linesAdded: number; linesRemoved: number; files: { path: string; linesAdded: number; linesRemoved: number }[] } {
   let linesAdded = 0;
@@ -333,7 +346,9 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
   const ternBin = options.ternBin ?? process.env.TERN_BIN ?? 'tern';
   const includeShells = options.includeShells ?? false;
   const pollIntervalMs = options.pollIntervalMs ?? 3_000;
+  const askDismissDelayMs = options.askDismissDelayMs ?? 250;
   const now = options.now ?? (() => new Date());
+  const sleep = (ms: number) => ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve();
   const readOmpSession = options.readOmpSession ?? createOmpSessionReader();
 
   const abort = new AbortController();
@@ -376,6 +391,24 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
     return `${entry.turnCount}:${entry.turnEndedAt ?? entry.omp?.lastMessageAt ?? entry.createdAt}`;
   }
 
+  function pendingPermissionFor(entry: PaneTracking, taskId: string, isArchived: boolean): PendingPermission | undefined {
+    const ask = !isArchived ? entry.omp?.pendingAsk : undefined;
+    if (!ask) return undefined;
+    const callSuffix = createHash('sha256').update(ask.callId).digest('hex').slice(0, 12);
+    const questions = ask.questions.length > 0
+      ? ask.questions
+      : [{ id: 'q1', prompt: ask.prompt, options: [], multiple: false }];
+    return {
+      id: `ask-${taskId}-${callSuffix}`,
+      agentId: taskId,
+      hostId: options.hostId,
+      requestedAt: ask.requestedAt,
+      kind: 'question',
+      summary: ask.prompt,
+      questions,
+    };
+  }
+
   function summaryFor(entry: PaneTracking): TaskSummary {
     const taskId = makeTaskId(entry.paneId);
     const working = entry.pane.working === true;
@@ -387,23 +420,29 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
     const hasFinishedTurn = Boolean(entry.turnEndedAt || entry.omp?.lastReply || failed);
     const unread = !isArchived && (readMarker === 'unread' || (hasFinishedTurn && readMarker !== currentTurnKey));
 
+    const topPermission = pendingPermissionFor(entry, taskId, isArchived);
+    const awaitingAnswer = Boolean(topPermission);
     const lane: TaskSummary['lane'] = isArchived
       ? 'archived'
-      : working
-        ? 'running'
-        : unread || failed
-          ? 'review'
-          : 'done';
+      : awaitingAnswer
+        ? 'waiting'
+        : working
+          ? 'running'
+          : unread || failed
+            ? 'review'
+            : 'done';
 
     const status: TaskSummary['status'] = isArchived
       ? 'archived'
-      : working
-        ? 'running'
-        : failed
-          ? 'failed'
-          : entry.turnEndedAt || entry.omp?.lastReply
-            ? 'completed'
-            : 'idle';
+      : awaitingAnswer
+        ? 'waitingPermission'
+        : working
+          ? 'running'
+          : failed
+            ? 'failed'
+            : entry.turnEndedAt || entry.omp?.lastReply
+              ? 'completed'
+              : 'idle';
 
     const harness = detectHarness(entry.pane, entry.foregroundName);
     const title = cleanTitle(entry.omp?.title)
@@ -429,14 +468,14 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
       thinkingLevel: entry.omp?.thinkingLevel,
       mode: undefined,
       turnStartedAt: entry.turnStartedAt,
-      turnEndedAt: !working ? (entry.turnEndedAt ?? entry.omp?.lastMessageAt) : undefined,
-      waitingSince: undefined,
+      turnEndedAt: !working && !awaitingAnswer ? (entry.turnEndedAt ?? entry.omp?.lastMessageAt) : undefined,
+      waitingSince: topPermission?.requestedAt,
       contextUsageRatio: entry.omp?.usage.contextRatio,
       subtaskCounts: { running: 0, waiting: 0, failed: 0, done: 0 },
       parentId: undefined,
       isSubagentReadOnly: false,
       unread,
-      topPermission: undefined,
+      topPermission,
       lastError,
       linesAdded: entry.diffStat?.linesAdded,
       linesRemoved: entry.diffStat?.linesRemoved,
@@ -451,12 +490,18 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
     const done: TaskSummary[] = [];
     let archived = 0;
 
+    const permissions: Feed['pendingPermissions'] = [];
     for (const entry of panes.values()) {
       if (!isAgentOrActivePane(entry.pane, entry.foregroundName, includeShells, Boolean(entry.createdByPronto))) {
         continue;
       }
       const item = summaryFor(entry);
-      if (item.lane === 'waiting') waiting.push(item);
+      if (item.lane === 'waiting') {
+        waiting.push(item);
+        if (item.topPermission) {
+          permissions.push(item.topPermission);
+        }
+      }
       else if (item.lane === 'running') running.push(item);
       else if (item.lane === 'review') review.push(item);
       else {
@@ -476,13 +521,13 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
         archived,
       },
       lanes: { waiting, running, review, done },
-      pendingPermissions: [],
+      pendingPermissions: permissions,
     };
   }
 
   function emitIfChanged() {
     const feed = buildFeed();
-    const digest = JSON.stringify({ counts: feed.counts, lanes: feed.lanes });
+    const digest = JSON.stringify({ counts: feed.counts, lanes: feed.lanes, pendingPermissions: feed.pendingPermissions });
     if (digest !== lastDigest) {
       lastDigest = digest;
       options.onChange?.(feed);
@@ -522,7 +567,7 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
     await loadState();
     let parsed: TernInspect;
     try {
-      const { stdout } = await run(ternBin, ['inspect', '--json'], { timeout: 3_000, signal: abort.signal });
+      const { stdout } = await run(ternBin, ['inspect', '--json'], { timeout: 10_000, signal: abort.signal });
       const raw = JSON.parse(stdout);
       const checked = ternInspectSchema.safeParse(raw);
       if (!checked.success) {
@@ -544,7 +589,11 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
         stderr = error.stderr.slice(0, 300);
       }
       console.error(`[tern] ${new Date().toISOString()} inspect failed: ${detail}${stderr ? ` :: ${stderr}` : ''}`);
-      if (panes.size > 0) {
+      // A single failed inspect (tern busy, or killed while the daemon is under load) must NOT
+      // wipe the fleet: keep serving the last known panes so tasks don't vanish from Pronto.
+      // Mark unavailable so clients can show "stale", and retry on the next poll tick.
+      if (lastFailureAt && Date.now() - lastFailureAt > 30_000) {
+        // Persistently down (>30s): assume the tern daemon actually restarted/cleared.
         panes.clear();
         sessions = [];
         emitIfChanged();
@@ -914,7 +963,7 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
           createdAt: entry.createdAt,
           lastMessageAt: omp?.lastMessageAt ?? entry.turnEndedAt ?? entry.updatedAt,
           turnStartedAt: summary.turnStartedAt,
-          waitingSince: undefined,
+          waitingSince: summary.waitingSince,
           lastErrorAt: summary.lastError ? entry.updatedAt : undefined,
         },
         workSummary,
@@ -937,7 +986,12 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
           if (state.archived[id]) {
             throw new HttpError(409, 'pronto_archived', 'Restore the task in Pronto before replying.');
           }
-          await run(ternBin, ['send', String(paneId), 'text', action.text], { timeout: 3_000, signal: abort.signal });
+          if (entry.omp?.pendingAsk) {
+            await run(ternBin, ['send', String(paneId), 'keys', 'Escape'], { timeout: 3_000, signal: abort.signal });
+            await sleep(askDismissDelayMs);
+          }
+          const sendMode = action.text.includes('\n') ? 'paste' : 'text';
+          await run(ternBin, ['send', String(paneId), sendMode, action.text], { timeout: 3_000, signal: abort.signal });
           await run(ternBin, ['send', String(paneId), 'keys', 'Enter'], { timeout: 3_000, signal: abort.signal });
           void refresh();
           return;
@@ -977,6 +1031,69 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
           return;
         }
       }
+    },
+    async permission(permissionId: string, response: PermissionResponse) {
+      await loadState();
+      const paneId = parsePaneId(response.agentId);
+      if (paneId === undefined || !panes.has(paneId)) {
+        throw new HttpError(404, 'task_not_found', 'Tern pane not found on this host.');
+      }
+      const entry = panes.get(paneId)!;
+      const currentPermission = pendingPermissionFor(entry, response.agentId, Boolean(state.archived[response.agentId]));
+      if (!currentPermission) {
+        throw new HttpError(409, 'permission_already_resolved', 'Question is no longer pending.');
+      }
+      if (permissionId && currentPermission.id !== permissionId) {
+        throw new HttpError(409, 'permission_already_resolved', 'Question is no longer pending.');
+      }
+
+      // omp's interactive `ask` modal holds pane focus: sending raw text while it is open
+      // types into an option's note field instead of submitting. Dismiss the modal with a
+      // single Escape so focus returns to omp's composer, then deliver the structured answer.
+      await run(ternBin, ['send', String(paneId), 'keys', 'Escape'], { timeout: 3_000, signal: abort.signal });
+
+      if (response.behavior === 'deny') {
+        const reason = response.message?.trim();
+        if (reason) {
+          await sleep(askDismissDelayMs);
+          await run(ternBin, ['send', String(paneId), 'paste', `[Declined in Pronto] ${reason}`], { timeout: 3_000, signal: abort.signal });
+          await sleep(Math.min(askDismissDelayMs, 100));
+          await run(ternBin, ['send', String(paneId), 'keys', 'Enter'], { timeout: 3_000, signal: abort.signal });
+        }
+        void refresh();
+        return;
+      }
+
+      // Format answers in exact question document order so the agent receives a clear,
+      // unambiguous reply regardless of client dictionary iteration order.
+      const questions = currentPermission.questions ?? [];
+      const parts: string[] = [];
+      if (response.answers) {
+        const usedKeys = new Set<string>();
+        for (const q of questions) {
+          const vals = response.answers[q.id]?.map((v) => v.trim()).filter(Boolean) ?? [];
+          if (vals.length > 0) {
+            usedKeys.add(q.id);
+            parts.push(questions.length === 1 ? `${q.prompt}: ${vals.join(', ')}` : `${q.prompt} -> ${vals.join(', ')}`);
+          }
+        }
+        for (const [key, rawVals] of Object.entries(response.answers)) {
+          if (usedKeys.has(key)) continue;
+          const vals = rawVals.map((v) => v.trim()).filter(Boolean);
+          if (vals.length > 0) parts.push(vals.join(', '));
+        }
+      } else if (response.message?.trim()) {
+        parts.push(response.message.trim());
+      }
+
+      if (parts.length > 0) {
+        const message = `[Answered in Pronto] ${parts.join(' | ')}`;
+        await sleep(askDismissDelayMs);
+        await run(ternBin, ['send', String(paneId), 'paste', message], { timeout: 3_000, signal: abort.signal });
+        await sleep(Math.min(askDismissDelayMs, 100));
+        await run(ternBin, ['send', String(paneId), 'keys', 'Enter'], { timeout: 3_000, signal: abort.signal });
+      }
+      void refresh();
     },
     taskCreation,
     refresh,

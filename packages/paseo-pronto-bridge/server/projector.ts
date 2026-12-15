@@ -2,6 +2,7 @@ import type { PluginHandlerContext } from '@getpaseo/plugin/server';
 import { z } from 'zod';
 import { idPattern } from '../shared/wire.js';
 import { extractEntryMediaCandidates, type MediaRegistry } from './media.js';
+import { parseAskHtmlForm } from './omp-session.js';
 import { foldWork, projectTimeline, visibleEntries } from './work.js';
 
 export type Paseo = PluginHandlerContext['paseo'];
@@ -45,12 +46,36 @@ export const turnKey = (agent: Agent) => agent.lastUserMessageAt ?? agent.attent
 // Paseo's question card sends answers keyed by the provider's question header; the bridge uses
 // safe positional wire IDs so real provider labels never need to match the ID grammar.
 const rawQuestions = z.object({ questions: z.array(z.object({
-  question: z.string().min(1), header: z.string(), multiSelect: z.boolean().optional(),
-  options: z.array(z.object({ label: z.string().min(1) })),
+  question: z.string().min(1),
+  header: z.string().optional(),
+  multiSelect: z.boolean().optional(),
+  options: z.array(z.object({ label: z.string().min(1) })).optional(),
 })) });
+const rawHtmlAsk = z.object({
+  html: z.string().min(1),
+  i: z.string().optional(),
+});
 export function permissionQuestions(request: Request) {
   const parsed = rawQuestions.safeParse(request.input);
-  return parsed.success ? parsed.data.questions : [];
+  if (parsed.success) {
+    return parsed.data.questions.map((q) => ({
+      question: q.question,
+      header: q.header ?? q.question,
+      multiSelect: q.multiSelect ?? false,
+      options: q.options ?? [],
+    }));
+  }
+  const htmlAsk = rawHtmlAsk.safeParse(request.input);
+  if (htmlAsk.success) {
+    const form = parseAskHtmlForm(htmlAsk.data.html, htmlAsk.data.i);
+    return form.questions.map((q) => ({
+      question: q.prompt,
+      header: q.prompt,
+      multiSelect: q.multiple,
+      options: q.options.map((label) => ({ label })),
+    }));
+  }
+  return [];
 }
 export interface PendingPermission {
   id: string;

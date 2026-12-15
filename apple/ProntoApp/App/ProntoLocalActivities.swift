@@ -137,9 +137,19 @@ final class ProntoLocalActivities {
             authoritativeHosts.insert(hostID)
 
             var missing = receipts[hostID].map { Set($0.keys) } ?? []
+            let permissionsByTask = Dictionary(
+                feed.pendingPermissions
+                    .filter { $0.hostId == hostID }
+                    .map { ($0.agentId, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
             // Pending approvals have priority if the system limits the number of activities.
             for lane in [feed.lanes.waiting, feed.lanes.running, feed.lanes.review, feed.lanes.done] {
-                for task in lane where task.hostId == hostID {
+                for rawTask in lane where rawTask.hostId == hostID {
+                    var task = rawTask
+                    if task.topPermission == nil, let fallback = permissionsByTask[task.id] {
+                        task.topPermission = fallback
+                    }
                     guard !Task.isCancelled, services.verifiedSeedHost == seed else { return }
                     let key = ProntoTaskKey(hostId: hostID, taskId: task.id)
                     missing.remove(task.id)

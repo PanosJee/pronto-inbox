@@ -114,13 +114,15 @@ struct ProntoActivityDetail: View {
                 VStack(alignment: .leading, spacing: 3) {
                     taskTitleView(lines: 1)
 
+                    if let subtitle = activity.actionSubtitle {
+                        Text(subtitle)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(activity.tint)
+                            .lineLimit(1)
+                    }
+
                     if activity.hasTelemetryStrip {
                         telemetryStrip(includeSubtasks: true, compact: true)
-                    } else if let subtitle = activity.actionSubtitle {
-                        Text(subtitle)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
                     }
 
                     if let plan = activity.planProgress {
