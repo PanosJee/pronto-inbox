@@ -11,7 +11,7 @@ import { createDiscovery, type Host } from './discovery.js';
 import { createGitStatus } from './git.js';
 import { createBridgeHttp, HttpError, type BridgeHttp } from './http.js';
 import { createMediaRegistry } from './media.js';
-import { createProjector, parentKey, projectDetail, projectPermission, type Paseo } from './projector.js';
+import { createProjector, parentKey, projectDetail, projectPermission, toWirePermissionId, type Paseo } from './projector.js';
 import type { PushDispatcher, PushTelemetry } from './push-dispatcher.js';
 import { createSessionSummarizer, defaultSummaryCacheFile, type SummarizableTask } from './summarizer.js';
 import { createPaseoAgentRunner } from './summarizer-runners.js';
@@ -245,7 +245,7 @@ export function contribute(server: PluginServerContext, composition: Composition
       const { agent, request } = event;
       attachFromHook(paseo);
       push?.permissionRequested(event);
-      if (agent.background || !idPattern.test(agent.id) || !idPattern.test(request.id)) return;
+      if (agent.background || !idPattern.test(agent.id)) return;
       noteAgent(agent);
       http?.publish('permission_requested', projectPermission(hostId, agent.id, request, new Date().toISOString()));
     }),
@@ -253,8 +253,8 @@ export function contribute(server: PluginServerContext, composition: Composition
       const { agent, requestId } = event;
       attachFromHook(paseo);
       push?.permissionResolved(event);
-      if (agent.background || !idPattern.test(agent.id) || !idPattern.test(requestId)) return;
-      http?.publish('permission_resolved', { hostId, agentId: agent.id, permissionId: requestId });
+      if (agent.background || !idPattern.test(agent.id)) return;
+      http?.publish('permission_resolved', { hostId, agentId: agent.id, permissionId: toWirePermissionId(requestId) });
     }),
   ];
   async function closeHttp() {
@@ -391,7 +391,7 @@ export function contribute(server: PluginServerContext, composition: Composition
         tern = adapter;
         void adapter.start().catch(() => undefined);
       }
-    }).catch(() => console.error('Pronto: could not start the loopback bridge.'));
+    }).catch((error) => console.error('Pronto: could not start the loopback bridge.', error));
   }
   remove.push(settings.subscribe(configure));
   void settings.read().then((state) => { if (currentRevision === undefined) configure(state); }, () => console.error('Pronto: could not read bridge settings.'));

@@ -2,7 +2,7 @@ import { execCommand } from '@getpaseo/plugin/server';
 import { z } from 'zod';
 import { idPattern, type PermissionResponse, type TaskAction } from '../shared/wire.js';
 import { HttpError } from './http.js';
-import { archiveKey, permissionQuestions, readKey, turnKey, visible, type Agent, type AgentHandle } from './projector.js';
+import { archiveKey, permissionQuestions, readKey, toWirePermissionId, turnKey, visible, type Agent, type AgentHandle } from './projector.js';
 
 const fullId = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const result = z.object({ stoppedCount: z.int().nonnegative(), agentIds: z.array(z.string()) });
@@ -64,11 +64,11 @@ export async function applyAction(agent: AgentHandle, snapshot: Agent, action: T
 
 const resolved = () => new HttpError(409, 'permission_already_resolved', 'Permission is no longer pending.');
 export async function respond(agent: AgentHandle, snapshot: Agent, id: string, response: PermissionResponse) {
-  const pending = snapshot.pendingPermissions.find((request) => request.id === id);
+  const pending = snapshot.pendingPermissions.find((request) => request.id === id || toWirePermissionId(request.id) === id);
   if (!pending) throw resolved();
   try {
     if (response.behavior === 'deny') {
-      await agent.respondToPermission({ requestId: id, response: { behavior: 'deny', message: response.message } });
+      await agent.respondToPermission({ requestId: pending.id, response: { behavior: 'deny', message: response.message } });
     } else {
       if (response.message !== undefined) throw new HttpError(422, 'permission_message_unsupported', 'Paseo accepts a message only when denying permission.');
       let updatedInput: Record<string, unknown> | undefined;
@@ -96,13 +96,13 @@ export async function respond(agent: AgentHandle, snapshot: Agent, id: string, r
         }
         updatedInput = { ...pending.input, answers: Object.fromEntries(answers) };
       }
-      await agent.respondToPermission({ requestId: id, response: { behavior: 'allow', updatedInput } });
+      await agent.respondToPermission({ requestId: pending.id, response: { behavior: 'allow', updatedInput } });
     }
   } catch (error) {
     if (error instanceof HttpError) throw error;
     // Approval may have raced a response in another client. Re-check daemon truth before mapping it.
     const latest = await agent.refresh().catch(() => undefined);
-    if (latest && !latest.agent.pendingPermissions.some((request) => request.id === id)) throw resolved();
+    if (latest && !latest.agent.pendingPermissions.some((request) => request.id === pending.id)) throw resolved();
     throw error;
   }
 }

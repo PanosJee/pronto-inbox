@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { applyAction, createLocalStop, respond } from '../server/actions.js';
-import { archiveKey, createProjector, parentKey, projectDetail, projectFeed, readKey, type Agent, type AgentHandle, type Paseo } from '../server/projector.js';
+import { archiveKey, createProjector, parentKey, projectDetail, projectFeed, readKey, toWirePermissionId, type Agent, type AgentHandle, type Paseo } from '../server/projector.js';
+import { idPattern } from '../shared/wire.js';
 import type { Entry as TimelineRow } from '../server/work.js';
 
 const now = '2026-12-04T10:00:00.000Z';
@@ -289,4 +290,46 @@ it('handles Paseo question variants: missing header, free-text options, html ask
     requestId: 'q-raw',
     response: { behavior: 'allow', updatedInput: { answers: { response: 'staging' } } },
   });
+});
+
+it('encodes Paseo ACP elicitation permission IDs with colons into wire-safe IDs and maps responses back', async () => {
+  const respondToPermission = vi.fn(async () => {});
+  const handle = { id: 'task-acp', respondToPermission } as unknown as AgentHandle;
+  const rawId = 'elicitation:call_123:1';
+  const req = {
+    id: rawId,
+    provider: 'better-paseo-antigravity',
+    kind: 'question' as const,
+    name: 'ask_question',
+    title: 'How should interactive questions be presented?',
+    input: {
+      questions: [{
+        question: 'How should interactive questions be presented?',
+        header: 'Question',
+        multiSelect: false,
+        options: [{ label: 'Native sheet' }, { label: 'Inline card' }],
+      }],
+    },
+  };
+  const { feed } = projection(agent('task-acp', { pendingPermissions: [req] }));
+  const projected = feed.pendingPermissions[0];
+  expect(projected).toBeDefined();
+  expect(projected!.id).toBe(toWirePermissionId(rawId));
+  expect(idPattern.test(projected!.id)).toBe(true);
+  expect(feed.lanes.waiting[0]?.topPermission?.id).toBe(projected!.id);
+
+  await respond(handle, agent('task-acp', { pendingPermissions: [req] }), projected!.id, {
+    agentId: 'task-acp',
+    behavior: 'allow',
+    answers: { q1: ['Native sheet'] },
+  });
+  expect(respondToPermission).toHaveBeenCalledWith({
+    requestId: rawId,
+    response: { behavior: 'allow', updatedInput: { ...req.input, answers: { Question: 'Native sheet' } } },
+  });
+
+  const longId = `elicitation:${'x'.repeat(200)}:99`;
+  const longWireId = toWirePermissionId(longId);
+  expect(idPattern.test(longWireId)).toBe(true);
+  expect(longWireId.length).toBeLessThanOrEqual(128);
 });

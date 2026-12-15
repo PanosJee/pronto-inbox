@@ -2,7 +2,7 @@ import type { PluginHookAgent, PluginHookEvents } from '@getpaseo/plugin/server'
 import type { z } from 'zod';
 import type { bridgeSettings } from '../shared/settings.js';
 import { idPattern, type DeviceRegistration } from '../shared/wire.js';
-import { isReadOnlySubagent, parentKey, readOnlyKey, visible, type Agent } from './projector.js';
+import { isReadOnlySubagent, parentKey, readOnlyKey, toWirePermissionId, visible, type Agent } from './projector.js';
 
 export interface PushTelemetry {
   isSubagentReadOnly?: boolean;
@@ -271,7 +271,7 @@ export function createPushDispatcher(
         taskId: agent.id,
         eventType: 'permission_requested',
         phase: 'waitingPermission',
-        permissionSummary: wireId(request.id) ? { id: request.id, kind } : undefined,
+        permissionSummary: { id: toWirePermissionId(request.id), kind },
       }, 300);
     },
     permissionResolved({ agent }: PluginHookEvents['agent.permission.after']) {

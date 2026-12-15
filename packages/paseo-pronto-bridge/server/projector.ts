@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { PluginHandlerContext } from '@getpaseo/plugin/server';
 import { z } from 'zod';
 import { idPattern } from '../shared/wire.js';
@@ -77,6 +78,20 @@ export function permissionQuestions(request: Request) {
   }
   return [];
 }
+const encodedPermissionPrefix = 'perm_';
+const hashedPermissionPrefix = 'permh_';
+
+/// Maps provider permission IDs (such as Paseo ACP's `elicitation:...` IDs containing `:`)
+/// into deterministic `idPattern`-compliant wire IDs without changing already-compliant IDs.
+export function toWirePermissionId(rawId: string): string {
+  if (idPattern.test(rawId) && !rawId.startsWith(encodedPermissionPrefix) && !rawId.startsWith(hashedPermissionPrefix)) {
+    return rawId;
+  }
+  const encoded = `${encodedPermissionPrefix}${Buffer.from(rawId, 'utf8').toString('base64url')}`;
+  if (encoded.length <= 128) return encoded;
+  return `${hashedPermissionPrefix}${createHash('sha256').update(rawId).digest('base64url')}`;
+}
+
 export interface PendingPermission {
   id: string;
   agentId: string;
@@ -100,7 +115,7 @@ export function projectPermission(hostId: string, agentId: string, request: Requ
     ? `${mcpLabel}: ${rawSummary}`
     : rawSummary;
   return {
-    id: request.id, agentId, hostId, requestedAt, kind,
+    id: toWirePermissionId(request.id), agentId, hostId, requestedAt, kind,
     summary,
     command, diff,
     questions: isQuestion ? permissionQuestions(request).map((question, index) => ({
@@ -148,7 +163,7 @@ export function projectFeed(input: {
     const workspace = agent.workspaceId ? input.workspaces.get(agent.workspaceId) : undefined;
     const projectInfo = workspace && input.projects.get(workspace.projectId);
     const turn = input.turns.get(agent.id);
-    const pending = agent.pendingPermissions.filter(({ id }) => idPattern.test(id)).map((request) => projectPermission(
+    const pending = agent.pendingPermissions.map((request) => projectPermission(
       input.hostId, agent.id, request, input.permissionTimes.get(agent.id)?.get(request.id) ??
       timestamp(agent.attentionReason === 'permission' ? agent.attentionTimestamp : agent.updatedAt) ?? input.now,
     )).sort((a, b) => a.requestedAt.localeCompare(b.requestedAt) || a.id.localeCompare(b.id));
