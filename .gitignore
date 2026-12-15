@@ -8,6 +8,9 @@ node_modules/
 .build/
 .swiftpm/
 DerivedData/
+apple/build/
+apple/ProntoKit/build/
+apple/Pronto.xcodeproj/-Xcc/
 xcuserdata/
 *.xcuserstate
 LocalSigning.xcconfig
