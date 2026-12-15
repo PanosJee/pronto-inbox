@@ -358,15 +358,6 @@ public struct ProntoLaneFeedView: View {
             selectedHostId: services.selectedHostId
         )
 
-        let selectionBinding = Binding<ProntoTaskKey?>(
-            get: { services.selectedTaskKey },
-            set: { newKey in
-                if let newKey {
-                    onSelectTask(newKey)
-                }
-            }
-        )
-
         VStack(spacing: 0) {
             ProntoOfflineBanner(scopeHostId: services.selectedHostId)
                 .padding(.horizontal, 16)
@@ -376,26 +367,21 @@ public struct ProntoLaneFeedView: View {
                 emptyLaneView(for: lane)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(selection: selectionBinding) {
+                List {
                     ForEach(items) { item in
                         taskRow(for: item)
-                            .tag(item.key)
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                             .listRowInsets(
                                 usesCompactListRows
-                                    ? EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10)
+                                    ? EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12)
                                     : EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16)
                             )
                     }
                 }
                 .scrollContentBackground(.hidden)
                 .background(RelayColors.canvas)
-                #if os(macOS)
-                .listStyle(.inset)
-                #else
                 .listStyle(.plain)
-                #endif
                 .refreshable {
                     await services.refreshFleet(hostId: services.selectedHostId)
                 }
@@ -410,11 +396,16 @@ public struct ProntoLaneFeedView: View {
 
         Group {
             if usesCompactListRows {
-                ProntoSplitTaskRow(
-                    item: item,
-                    showsHostName: showsHostNamesOnRows,
-                    isSelected: isSelected
-                )
+                Button {
+                    onSelectTask(item.key)
+                } label: {
+                    ProntoSplitTaskRow(
+                        item: item,
+                        showsHostName: showsHostNamesOnRows,
+                        isSelected: isSelected
+                    )
+                }
+                .buttonStyle(.plain)
             } else {
                 ProntoTaskCardView(
                     item: item,
@@ -424,11 +415,12 @@ public struct ProntoLaneFeedView: View {
                     onSelectTask: onSelectTask
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .onTapGesture {
+                    onSelectTask(item.key)
+                }
             }
         }
-        .onTapGesture {
-            onSelectTask(item.key)
-        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: "Open Task") {
             onSelectTask(item.key)
         }

@@ -8,6 +8,7 @@ import SwiftUI
 struct ProntoSplitTaskRow: View {
     @Environment(ProntoAppServices.self) private var services
     @Environment(\.colorScheme) private var colorScheme
+    @State private var isHovered = false
 
     let item: ProntoFeedItem
     let showsHostName: Bool
@@ -163,21 +164,35 @@ struct ProntoSplitTaskRow: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isSelected ? RelayColors.surface : Color.clear)
+            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+            shape
+                .fill(rowFill)
                 .overlay {
                     if isSelected {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        shape
                             .strokeBorder(
-                                Color.accentColor.opacity(colorScheme == .dark ? 0.55 : 0.40),
+                                Color.accentColor.opacity(colorScheme == .dark ? 0.50 : 0.35),
                                 lineWidth: 1
                             )
                     }
                 }
         }
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onHover { hovering in
+            isHovered = hovering
+        }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("pronto.feed.taskRow.\(item.key.hostId).\(item.key.taskId)")
+    }
+
+    private var rowFill: Color {
+        if isSelected {
+            return RelayColors.surface
+        }
+        if isHovered {
+            return RelayColors.surface.opacity(colorScheme == .dark ? 0.45 : 0.60)
+        }
+        return Color.clear
     }
 
     private func cleaned(_ value: String?) -> String? {

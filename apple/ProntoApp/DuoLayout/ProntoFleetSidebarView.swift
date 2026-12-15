@@ -7,7 +7,15 @@ import SwiftUI
 /// Sidebar column for `NavigationSplitView` on iPhone Duo Open, iPad, and macOS.
 /// Combines lane selectors with reusable `ProntoHostRowView(density: .compact)` fleet rows.
 public struct ProntoFleetSidebarView: View {
+    private enum HoverTarget: Hashable {
+        case lane(TaskSummary.Lane)
+        case allHosts
+        case host(String)
+    }
+
     @Environment(ProntoAppServices.self) private var services
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var hoveredTarget: HoverTarget?
 
     private let onSelectLane: (TaskSummary.Lane) -> Void
     private let onSelectHostScope: (String?) -> Void
@@ -99,10 +107,14 @@ public struct ProntoFleetSidebarView: View {
             .padding(.vertical, 2)
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredTarget = hovering ? .lane(lane) : (hoveredTarget == .lane(lane) ? nil : hoveredTarget)
+        }
         .listRowBackground(
-            isSelected
-                ? Capsule().fill(RelayColors.lavenderMist)
-                : Capsule().fill(Color.clear)
+            sidebarRowBackground(
+                isSelected: isSelected,
+                isHovered: hoveredTarget == .lane(lane)
+            )
         )
         .accessibilityLabel("\(title), \(count) \(count == 1 ? "task" : "tasks")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -137,10 +149,14 @@ public struct ProntoFleetSidebarView: View {
             .padding(.vertical, 2)
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredTarget = hovering ? .allHosts : (hoveredTarget == .allHosts ? nil : hoveredTarget)
+        }
         .listRowBackground(
-            isSelected
-                ? Capsule().fill(RelayColors.lavenderMist)
-                : Capsule().fill(Color.clear)
+            sidebarRowBackground(
+                isSelected: isSelected,
+                isHovered: hoveredTarget == .allHosts
+            )
         )
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("pronto.sidebar.allHosts")
@@ -175,13 +191,18 @@ public struct ProntoFleetSidebarView: View {
                 density: .compact,
                 feedCounts: counts
             )
+            .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            hoveredTarget = hovering ? .host(host.hostId) : (hoveredTarget == .host(host.hostId) ? nil : hoveredTarget)
+        }
         .listRowBackground(
-            isSelected
-                ? Capsule().fill(RelayColors.lavenderMist)
-                : Capsule().fill(Color.clear)
+            sidebarRowBackground(
+                isSelected: isSelected,
+                isHovered: hoveredTarget == .host(host.hostId)
+            )
         )
         .contextMenu {
             Button {
@@ -204,5 +225,24 @@ public struct ProntoFleetSidebarView: View {
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("pronto.sidebar.host.\(host.hostId)")
+    }
+
+    private func sidebarRowBackground(isSelected: Bool, isHovered: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return shape
+            .fill(
+                isSelected
+                    ? RelayColors.lavenderMist
+                    : (isHovered ? RelayColors.inkPrimary.opacity(colorScheme == .dark ? 0.08 : 0.05) : Color.clear)
+            )
+            .overlay {
+                if isSelected {
+                    shape
+                        .strokeBorder(
+                            Color.accentColor.opacity(colorScheme == .dark ? 0.28 : 0.16),
+                            lineWidth: 1
+                        )
+                }
+            }
     }
 }

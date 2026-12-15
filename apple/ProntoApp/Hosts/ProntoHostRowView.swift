@@ -65,7 +65,7 @@ public struct ProntoHostRowView: View {
                                 .foregroundStyle(RelayColors.inkSecondary)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(RelayColors.lavenderMist, in: Capsule())
+                                .background(RelayColors.inkSecondary.opacity(0.12), in: Capsule())
                                 .fixedSize()
                         }
                     }
@@ -95,7 +95,7 @@ public struct ProntoHostRowView: View {
                                 .foregroundStyle(RelayColors.inkSecondary)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(RelayColors.lavenderMist, in: Capsule())
+                                .background(RelayColors.inkSecondary.opacity(0.12), in: Capsule())
                         }
 
                         Spacer(minLength: 8)
@@ -123,10 +123,16 @@ public struct ProntoHostRowView: View {
                 }
 
                 if let intentFeedback {
-                    Label(intentFeedback.message, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(RelayColors.waiting)
-                        .lineLimit(2)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.caption)
+                            .accessibilityHidden(true)
+                        Text(intentFeedback.message)
+                            .font(.caption)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(RelayColors.waiting)
                 }
             }
             .padding(.vertical, density == .compact ? 2 : 4)
