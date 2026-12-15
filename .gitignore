@@ -17,3 +17,5 @@ LocalSigning.xcconfig
 .DS_Store
 coverage/
 /.pmcp/
+.impeccable/
+data.db
