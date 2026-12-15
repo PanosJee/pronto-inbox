@@ -222,6 +222,13 @@ public struct ProntoFleetSidebarView: View {
             } label: {
                 Label("Refresh \(host.hostname)", systemImage: "arrow.clockwise")
             }
+
+            Divider()
+            Button(role: .destructive) {
+                Task { await services.forgetHost(hostId: host.hostId) }
+            } label: {
+                Label("Forget Host", systemImage: "trash")
+            }
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("pronto.sidebar.host.\(host.hostId)")
