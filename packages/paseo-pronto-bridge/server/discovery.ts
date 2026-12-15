@@ -272,11 +272,12 @@ export function createDiscovery({
     return { provisionalId, host };
   }
 
-  function publish(nextSelf: Self | undefined, next: Map<string, Observation>, signal: AbortSignal) {
+  function publish(nextSelf: Self | undefined, next: Map<string, Observation>, signal: AbortSignal,
+                   options: { keepSelf?: boolean } = {}) {
     if (signal.aborted) return;
     const previous = observations;
     observations = next;
-    self = nextSelf;
+    if (!(options.keepSelf === true && nextSelf === undefined)) self = nextSelf;
     if (!onChange) return;
     for (const [name, { host }] of next) {
       if (signal.aborted) return;
@@ -296,7 +297,9 @@ export function createDiscovery({
       status = parseStatus(await withinDeadline(signal, STATUS_TIMEOUT_MS, runStatus));
     } catch {
       // A stale successful scan is not evidence that the hosts are still present.
-      publish(undefined, new Map(), signal);
+      // Keep the last known self identity: the local HTTP authority depends on it, and
+      // a transient scan failure must not 403 valid tailnet requests for a scan interval.
+      publish(undefined, new Map(), signal, { keepSelf: true });
       return;
     }
     if (signal.aborted) return;

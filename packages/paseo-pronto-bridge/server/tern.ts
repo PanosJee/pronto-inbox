@@ -340,6 +340,7 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
   const panes = new Map<number, PaneTracking>();
   let sessions: TernSession[] = [];
   let available = false;
+  let lastFailureAt = 0;
   let ternVersion: string | undefined;
   let pollTimer: NodeJS.Timeout | undefined;
   let eventChild: ChildProcess | undefined;
@@ -524,11 +525,25 @@ export function createTernAdapter(options: TernAdapterOptions): TernAdapter {
       const { stdout } = await run(ternBin, ['inspect', '--json'], { timeout: 3_000, signal: abort.signal });
       const raw = JSON.parse(stdout);
       const checked = ternInspectSchema.safeParse(raw);
-      if (!checked.success) return false;
+      if (!checked.success) {
+        console.error('[tern] inspect schema mismatch:', JSON.stringify(checked.error.issues).slice(0, 400));
+        return false;
+      }
       parsed = checked.data;
+      if (lastFailureAt) console.error(`[tern] inspect recovered after ${Date.now() - lastFailureAt}ms`);
       available = true;
-    } catch {
+      lastFailureAt = 0;
+    } catch (error) {
+      if (!lastFailureAt) lastFailureAt = Date.now();
       available = false;
+      let codeSuffix = '';
+      if (error && typeof error === 'object' && 'code' in error) codeSuffix = ` code=${String(error.code)}`;
+      const detail = `${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}${codeSuffix}`;
+      let stderr = '';
+      if (error && typeof error === 'object' && 'stderr' in error && typeof error.stderr === 'string') {
+        stderr = error.stderr.slice(0, 300);
+      }
+      console.error(`[tern] ${new Date().toISOString()} inspect failed: ${detail}${stderr ? ` :: ${stderr}` : ''}`);
       if (panes.size > 0) {
         panes.clear();
         sessions = [];

@@ -101,7 +101,13 @@ describe("tailnet discovery", () => {
 
     await vi.advanceTimersByTimeAsync(15_000);
     await discovery.refresh();
-    expect(discovery.snapshot()).toEqual({ peers: [] });
+    expect(discovery.snapshot().peers).toEqual([]);
+    // A failed scan marks peers stale but must keep the verified local identity:
+    // the bridge's HTTP authority depends on it and must keep serving tailnet requests.
+    // The retained self keeps its last observed online state; only peers go stale.
+    expect(discovery.snapshot().self).toEqual({
+      hostname: "Local Mac", dnsName: `local.${suffix}`, online: true, nodeId: "local-node",
+    });
   });
 
   it("reports no peers when the local node's name disagrees with the declared tailnet", async () => {

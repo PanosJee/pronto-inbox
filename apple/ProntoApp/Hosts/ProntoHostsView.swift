@@ -56,6 +56,7 @@ public struct ProntoHostsView: View {
             Section {
                 ForEach(sortedHosts) { host in
                     hostListItem(host)
+                        .modifier(HostForgetSwipe(hostId: host.hostId, services: services))
                         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -230,5 +231,33 @@ public struct ProntoHostsView: View {
                 .foregroundStyle(RelayColors.inkSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Swipe-to-forget exists only where lists swipe; macOS exposes the same action on context menu.
+private struct HostForgetSwipe: ViewModifier {
+    let hostId: String
+    let services: ProntoAppServices
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) {
+                    Task { await services.forgetHost(hostId: hostId) }
+                } label: {
+                    Label("Forget", systemImage: "trash")
+                }
+            }
+        #else
+        content
+            .contextMenu {
+                Button(role: .destructive) {
+                    Task { await services.forgetHost(hostId: hostId) }
+                } label: {
+                    Label("Forget Host", systemImage: "trash")
+                }
+            }
+        #endif
     }
 }

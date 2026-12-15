@@ -323,6 +323,33 @@ public final class ProntoAppServices {
         }
     }
 
+    /// Forgets a host: stops its stream, removes it and its cached artifacts from the store,
+    /// and clears the verified seed when it pointed at the removed host.
+    public func forgetHost(hostId: String) async {
+        guard let store else { return }
+        if let existing = hostStreamTasks.removeValue(forKey: hostId) {
+            existing.task.cancel()
+            await existing.task.value
+        }
+        do {
+            try await store.removeHost(hostId: hostId)
+        } catch {
+            logger.error("Failed to forget host \(hostId, privacy: .public): \(error.localizedDescription, privacy: .public)")
+        }
+        if verifiedSeedHost?.hostId == hostId {
+            verifiedSeedHost = nil
+            try? FileManager.default.removeItem(at: verifiedSeedHostFile(in: store.directory))
+        }
+        intentFeedbackByHost[hostId] = nil
+        reachabilityByHost[hostId] = nil
+        if selectedHostId == hostId {
+            selectedHostId = nil
+            selectedTaskKey = nil
+        }
+        await reloadFromCache()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     /// Executes a task action (`stop`, `markRead`, `keepUnread`, `archive`, `unarchive`, `reply`).
     public func performTaskAction(hostId: String, taskId: String, action: TaskAction) async throws {
         guard let intentExecutor else {

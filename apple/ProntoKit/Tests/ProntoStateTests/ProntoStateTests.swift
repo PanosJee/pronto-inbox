@@ -87,6 +87,29 @@ private func temporaryDirectory() -> URL {
     #expect(detail.detail.timeline.contains(where: { $0.diff != nil }))
 }
 
+@Test func removeHostDropsHostFeedTasksAndFeedback() async throws {
+    let root = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = try OfflineSnapshotStore(directory: root)
+    let fleet = try ProntoJSON.decoder().decode(CachedFleetSnapshot.self, from: fixture("cached-fleet"))
+    let task = try ProntoJSON.decoder().decode(CachedTaskDetail.self, from: fixture("cached-task"))
+    try await store.saveFleet(fleet)
+    try await store.saveTask(task)
+    let hostId = task.detail.hostId
+    try await store.saveIntentFeedback(hostId: hostId, taskId: nil, message: "stale")
+
+    try await store.removeHost(hostId: hostId)
+
+    let snapshot = try #require(await store.loadFleet())
+    #expect(snapshot.hosts.allSatisfy { $0.hostId != hostId })
+    #expect(snapshot.feeds.allSatisfy { $0.hostId != hostId })
+    #expect(try await store.loadTask(hostId: hostId, taskId: task.detail.id) == nil)
+    #expect(try await store.loadIntentFeedback(hostId: hostId) == nil)
+    // Forgetting an unknown host is a no-op.
+    try await store.removeHost(hostId: "host-that-never-existed")
+    #expect(try await store.loadFleet() == snapshot)
+}
+
 @Test func coldBridgeKeepsCachedDetailsAndAcceptsASeedBeforePaseoAttaches() async throws {
     let root = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: root) }

@@ -152,6 +152,22 @@ public actor OfflineSnapshotStore {
         }
     }
 
+    /// Removes a host and everything cached about it: its feed entry, task detail cache
+    /// directory, and intent feedback. Returns nothing; missing artifacts are ignored.
+    public func removeHost(hostId: String) throws {
+        try coordinate { root in
+            let file = fleetFile(root)
+            var snapshot = try read(CachedFleetSnapshot.self, at: file)
+                ?? CachedFleetSnapshot(savedAt: .now, hosts: [], feeds: [])
+            snapshot.hosts.removeAll(where: { $0.hostId == hostId })
+            snapshot.feeds.removeAll(where: { $0.hostId == hostId })
+            try write(snapshot, at: file)
+            try? FileManager.default.removeItem(at: root.appending(component: "tasks", directoryHint: .isDirectory)
+                .appending(component: Self.component(hostId), directoryHint: .isDirectory))
+            try? FileManager.default.removeItem(at: feedbackFile(root, hostId: hostId))
+        }
+    }
+
     /// Clear a server-confirmed resolution without guessing the task's next status or sync time.
     public func resolvePermission(hostId: String, taskId: String, permissionId: String) throws {
         try coordinate { root in

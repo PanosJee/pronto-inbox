@@ -121,7 +121,12 @@ export async function startStandaloneTernBridge(options: StandaloneOptions = {})
       selfHost: selfHost(),
       discoveredHosts: discovery.snapshot().peers.filter((peer) => peer.hostId !== hostId),
     }),
-    feed: () => {
+    feed: async () => {
+      if (!tern.isAvailable()) {
+        // One failed poll (a transient `tern inspect` error) must not 503 clients that
+        // land inside the poll interval; re-probe Tern once before giving up.
+        await tern.refresh();
+      }
       if (!tern.isAvailable()) {
         throw new HttpError(503, 'tern_unavailable', 'Tern daemon is not reachable on this host.');
       }
@@ -147,8 +152,15 @@ export async function startStandaloneTernBridge(options: StandaloneOptions = {})
   });
 
   await tern.start();
-  const port = await http.listen();
+  // The local HTTP authority accepts only loopback or the verified MagicDNS name; a
+  // request arriving before the first `tailscale status` resolves self would 403. Start
+  // discovery first and give the initial scan a short head start before opening the port.
   discovery.start();
+  await Promise.race([
+    discovery.refresh().then(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, 2_000).unref()),
+  ]);
+  const port = await http.listen();
 
   const close = async () => {
     discovery.stop();

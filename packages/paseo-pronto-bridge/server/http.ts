@@ -33,7 +33,7 @@ export interface HttpOptions {
   nextEventId?(): number;
   health(): unknown;
   hosts(): unknown;
-  feed(): Feed;
+  feed(): Feed | Promise<Feed>;
   detail(id: string, options?: { summaryMode?: SummaryQueryMode }): Promise<unknown>;
   summary?(id: string, options?: { mode?: SummaryQueryMode; force?: boolean }): Promise<unknown>;
   media?(taskId: string, mediaId: string): Promise<MediaPayload | undefined>;
@@ -131,24 +131,24 @@ export function createBridgeHttp(options: HttpOptions): BridgeHttp {
     clients.delete(res);
     if (!clients.size) { clearInterval(heartbeat); heartbeat = undefined; }
   }
-  function stream(res: ServerResponse) {
+  async function stream(res: ServerResponse) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-store, no-transform', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff' });
     res.flushHeaders();
     clients.add(res);
     res.once('close', () => detach(res));
     if (!heartbeat) heartbeat = setInterval(() => write('heartbeat', heartbeatData()), options.heartbeatMs ?? 15_000);
     write('heartbeat', heartbeatData(), res);
-    try { write('feed_patch', options.feed(), res); }
+    try { write('feed_patch', await options.feed(), res); }
     catch (error) { if (!(error instanceof HttpError) || error.status !== 503) throw error; }
   }
-  function uiStream(res: ServerResponse, meta: UiStreamMeta, format: 'sse' | 'jsonl') {
+  async function uiStream(res: ServerResponse, meta: UiStreamMeta, format: 'sse' | 'jsonl') {
     const hostLabel = options.tailnetDnsName() ?? options.hostId;
     if (format === 'jsonl') {
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-store, no-transform', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff' });
       res.flushHeaders();
       uiJsonlClients.set(res, meta);
       res.once('close', () => uiJsonlClients.delete(res));
-      try { res.write(specToJsonlPatches(projectFeedToSpec(options.feed(), { hostLabel, ...meta }))); }
+      try { res.write(specToJsonlPatches(projectFeedToSpec(await options.feed(), { hostLabel, ...meta }))); }
       catch (error) { if (!(error instanceof HttpError) || error.status !== 503) throw error; }
       return;
     }
@@ -157,7 +157,7 @@ export function createBridgeHttp(options: HttpOptions): BridgeHttp {
     uiSseClients.set(res, meta);
     res.once('close', () => uiSseClients.delete(res));
     try {
-      const spec = projectFeedToSpec(options.feed(), { hostLabel, ...meta });
+      const spec = projectFeedToSpec(await options.feed(), { hostLabel, ...meta });
       res.write(`id: ${options.nextEventId?.() ?? ++seq}\nevent: spec_patch\ndata: ${JSON.stringify(spec)}\n\n`);
     } catch (error) { if (!(error instanceof HttpError) || error.status !== 503) throw error; }
   }
@@ -187,7 +187,7 @@ export function createBridgeHttp(options: HttpOptions): BridgeHttp {
     if (req.method === 'GET') {
       if (path === '/v1/health') return sendJson(res, 200, options.health());
       if (path === '/v1/hosts') return sendJson(res, 200, options.hosts());
-      if (path === '/v1/feed') return sendJson(res, 200, options.feed());
+      if (path === '/v1/feed') return sendJson(res, 200, await options.feed());
       if (path === '/v1/events') return stream(res);
       if (path === '/ui' || path === '/ui/') {
         const query = new URLSearchParams(req.url?.slice(path.length + 1));
@@ -204,7 +204,7 @@ export function createBridgeHttp(options: HttpOptions): BridgeHttp {
         const readOnly = Boolean(options.readOnlyUi || query.get('readonly') === '1');
         const envFilter = normalizeEnvFilter(query.get('env'));
         const projectFilter = query.get('project')?.trim() || undefined;
-        const spec = projectFeedToSpec(options.feed(), { hostLabel: options.tailnetDnsName() ?? options.hostId, readOnly, envFilter, projectFilter });
+        const spec = projectFeedToSpec(await options.feed(), { hostLabel: options.tailnetDnsName() ?? options.hostId, readOnly, envFilter, projectFilter });
         return sendJson(res, 200, spec);
       }
       if (path === '/v1/ui/stream') {
